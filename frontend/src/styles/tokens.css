@@ -1,0 +1,112 @@
+/*
+ * Design tokens. Every color in the app comes from here, so contrast fixes and theming
+ * happen in one place.
+ *
+ * Mode colors were checked with a colour-vision-deficiency validator: all three pairs stay
+ * distinguishable for deuteranopia, protanopia and tritanopia, in both light and dark themes.
+ * Text never uses a mode color; identity is always repeated as a text label.
+ */
+:root {
+  color-scheme: light;
+
+  /* surfaces */
+  --paper: #eef2f4;          /* page: cool harbor gray */
+  --panel: #ffffff;
+  --panel-sunk: #f5f7f9;
+  --rule: #d5dde3;
+  --rule-strong: #b7c3cc;
+
+  /* ink (all >= 4.5:1 on --panel and --paper) */
+  --ink: #142334;
+  --ink-2: #44525f;
+  --ink-3: #5b6875;
+
+  /* interaction */
+  --accent: #17324d;         /* navy: primary buttons, selection */
+  --accent-ink: #ffffff;
+  --focus: #2a78d6;
+  --danger-bg: #fdf0ee;
+  --danger-rule: #e3a59b;
+
+  /* data: transport modes (categorical, fixed order) */
+  --mode-maritime: #2a78d6;
+  --mode-other: #eb6834;
+  --mode-aerial: #1baf7a;
+  --previous: #b3bdc6;       /* "previous period" bars: neutral, not a mode */
+  --dir-import: #3d5a80;     /* direction pair: navy and slate, separate from mode hues */
+  --dir-export: #98a9bd;
+
+  /* map */
+  --map-water: #dfe8ee;
+  --map-node: #142334;
+  --map-country: #7d8a97;
+
+  /* type */
+  --font-ui: 'Atkinson Hyperlegible', 'Segoe UI', system-ui, sans-serif;
+  --font-figures: 'Barlow Semi Condensed', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+
+  /* modular scale (1.2) on a 16px base */
+  --t-xs: 0.8125rem;   /* 13 */
+  --t-sm: 0.875rem;    /* 14 */
+  --t-md: 1rem;        /* 16 */
+  --t-lg: 1.2rem;      /* 19 */
+  --t-xl: 1.44rem;     /* 23 */
+  --t-2xl: 1.875rem;   /* 30 */
+
+  --radius: 6px;
+  --gap: 20px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --paper: #0e1821;
+    --panel: #15212c;
+    --panel-sunk: #1a2834;
+    --rule: #2a3a48;
+    --rule-strong: #3b4e5e;
+    --ink: #e7edf2;
+    --ink-2: #b6c2cc;
+    --ink-3: #9aa7b3;
+    --accent: #9cc3ee;
+    --accent-ink: #0e1821;
+    --focus: #79b0f0;
+    --danger-bg: #3a1f1d;
+    --danger-rule: #8a4a40;
+    --mode-maritime: #3987e5;
+    --mode-other: #d95926;
+    --mode-aerial: #199e70;
+    --previous: #56687a;
+    --dir-import: #8fb3e0;
+    --dir-export: #5c6f84;
+    --map-water: #1b2a37;
+    --map-node: #e7edf2;
+    --map-country: #8d9aa6;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #0e1821;
+  --panel: #15212c;
+  --panel-sunk: #1a2834;
+  --rule: #2a3a48;
+  --rule-strong: #3b4e5e;
+  --ink: #e7edf2;
+  --ink-2: #b6c2cc;
+  --ink-3: #9aa7b3;
+  --accent: #9cc3ee;
+  --accent-ink: #0e1821;
+  --focus: #79b0f0;
+  --danger-bg: #3a1f1d;
+  --danger-rule: #8a4a40;
+  --mode-maritime: #3987e5;
+  --mode-other: #d95926;
+  --mode-aerial: #199e70;
+  --previous: #56687a;
+  --dir-import: #8fb3e0;
+  --dir-export: #5c6f84;
+  --map-water: #1b2a37;
+  --map-node: #e7edf2;
+  --map-country: #8d9aa6;
+}

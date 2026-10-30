@@ -1,0 +1,117 @@
+# API contract (v1)
+
+The agreement between the frontend and the backend: paths, parameters and response shapes.
+The backend in `backend/app/` implements it today from two U.S. Census Bureau sources: port-level
+foreign trade (USA Trade Online) and Trade with U.S. Possessions (U.S. mainland ↔ Puerto Rico). Any other
+implementation (e.g. a PostgreSQL-backed one) should keep it identical, so the frontend only
+changes its base URL.
+
+If something needs to change, update this file, the backend, and `frontend/src/api/endpoints.js`
+in the same pull request.
+
+- Base path: `/api/v1`
+- Format: JSON. Map responses are GeoJSON (RFC 7946, coordinates `[lon, lat]`).
+- Months: `YYYY-MM`. Timestamps: ISO 8601 UTC.
+- Weight: metric tonnes (`weight_t`). Value: US dollars (`value_usd`).
+- Errors: `{"detail": "message a person can act on"}` with status `400` (bad input) or `503`
+  (data store unavailable). Never an unhandled 500.
+
+## The data model: flows
+
+One **flow** is one month of trade between Puerto Rico (one port, or the island as a whole for
+mainland trade) and one partner, in one direction, by one transport mode.
+
+```json
+{
+  "flow_id": "import-2025-03-PR-PON-CO-maritime",
+  "scope": "international",           // international (foreign country) | domestic (U.S. mainland)
+  "direction": "import",              // import | export, from Puerto Rico's point of view
+  "period": "2025-03",
+  "port_id": "PR-PON",                // "PR-ALL" for mainland trade (the source has no Puerto Rico port)
+  "partner_id": "CO",                 // country ISO code, or mainland customs district "US-18", or "US-UNSPEC"
+  "partner_type": "country",          // country | us_district
+  "country_iso": "CO",                // "US" for every mainland partner
+  "mode": "maritime",                 // maritime (vessel) | aerial (air) | other (value only)
+  "weight_t": 218499.259,             // null for 'other', or when Census recorded value but no weight
+  "value_usd": 34340287,
+  "containerized_weight_t": 0.0,      // international maritime only: the part of weight_t in containers; null otherwise
+  "containerized_value_usd": 0
+}
+```
+
+Reference data: **ports** (`port_id`, `name`, `kind` seaport|airport|island, `lat`, `lon`) and
+**partners** (`partner_id`, `name`, `type` country|us_district, `country_iso`, `lat`, `lon`, `note`).
+Countries are placed at their center point; mainland customs districts at their namesake city.
+`US-UNSPEC` (low-value and mail shipments) has no position.
+
+## Shared filter parameters
+
+Every data endpoint accepts the same filters.
+
+| Param | Example | Meaning |
+|---|---|---|
+| `scope` | `domestic` | `international` (foreign countries) or `domestic` (U.S. mainland). Default: both. |
+| `modes` | `maritime,aerial` | Comma list of `maritime`, `aerial`, `other`. Default: all. |
+| `start` | `2025-01` | First month, inclusive. Default: first month in the data. |
+| `end` | `2025-12` | Last month, inclusive. Default: last month in the data. |
+| `direction` | `import` | `import` or `export`. Default: both. |
+| `port_id` | `PR-PON` | One Puerto Rico port. Unknown id → 400. |
+| `partner` | `CO`, `US-18` | One partner. Unknown id → 400. |
+
+**Previous period** (KPIs, period-over-period): the same number of months immediately before
+`start`. All of 2025 → all of 2024. `previous_has_data` is true only if **every selected source**
+covers the previous period; `previous_missing_scopes` lists those that don't. This stops a source
+that starts later (mainland data from 2025) from showing up as fake growth.
+
+**Coverage:** `GET /meta`, `/kpis`, `/comparisons/*` include `coverage`:
+`{"international": {"start", "end", "months"}, "domestic": {...}}`.
+
+## Endpoints
+
+### Reference
+| Path | Returns |
+|---|---|
+| `GET /health` | `{"status": "ok"}` |
+| `GET /meta` | `{dataset: {name, start, end, months[], flows, is_mock, accessed_on[]}, coverage, scopes[], modes[], directions[]}` |
+| `GET /ports` | `[{port_id, name, kind, lat, lon, note, has_trade}]` |
+| `GET /partners` | `[{partner_id, name, type, country_iso, lat, lon, note}]` (partners with trade) |
+| `GET /meta/ingestion` | Ingestion report: `flows`, `flows_by_scope`, `coverage`, `totals` and per-file `sources` for foreign trade, `domestic` (files, lines read, other territories skipped, zero-month lines, duplicates, unknown district, lines used, flows per mode, other value, unmapped value, year-to-date check mismatches), `reference`, `problem_examples`, `policies` |
+
+### Map layers (filters apply)
+| Path | Returns |
+|---|---|
+| `GET /map/ports` | Points. Properties: `kind:"port", id, name, port_kind, weight_t, value_usd, import_weight_t, export_weight_t, partners, modes[]` |
+| `GET /map/partners` | Points. Properties: `kind:"partner", id, name, partner_type, weight_t, value_usd, import_weight_t, export_weight_t, ports`. Plus top-level `unmapped_value_usd`: value of partners with no position (not drawn). |
+| `GET /map/routes` | Lines partner → port, one per (partner, port, mode). Properties: `partner_id, partner_name, partner_type, port_id, port_name, mode, scope, weight_t, value_usd, import_weight_t, export_weight_t` |
+
+### KPIs (filters apply)
+`GET /kpis` → `{filters, period: {current, previous, previous_has_data}, kpis: [{key, label, unit, description, value, previous, change_pct}]}`
+
+| key | unit | definition |
+|---|---|---|
+| `weight_t` | t | Sum of weight (flows with unknown weight add nothing) |
+| `value_usd` | USD | Sum of value, all modes |
+| `value_per_t` | USD/t | Value ÷ weight, over flows that have a weight |
+| `partners` | count | Distinct partner countries; the U.S. mainland counts as one |
+| `import_share_pct` | % | Import weight ÷ (import + export weight) |
+| `containerized_share_pct` | % | Containerized weight ÷ maritime weight, foreign trade only (mainland data has no containerized detail) |
+
+### Comparisons (filters apply)
+| Path | Extra params | Returns |
+|---|---|---|
+| `GET /comparisons/by-mode` | | `rows: [{mode, flows, weight_t, value_usd, weight_share_pct, value_share_pct, value_per_t}]` (always all 3 modes; `other` has `weight_t: null`) |
+| `GET /comparisons/by-scope` | | `rows: [{scope, name, flows, weight_t, value_usd, import_/export_ weight_t and value_usd}]`, plus `coverage` |
+| `GET /comparisons/period-over-period` | | `period`, `coverage`, `rows: [{mode, weight_t: {current, previous, change, change_pct}, value_usd: {...}}]` (previous null when not comparable) |
+| `GET /comparisons/by-port` | `limit` 1–50 (10), `metric` `weight_t`\|`value_usd` | `total_rows`, `rows: [{id, name, kind, weight_t, value_usd, import_weight_t, export_weight_t, import_value_usd, export_value_usd, weight_by_mode{}, value_by_mode{}}]` |
+| `GET /comparisons/by-partner` | same | same shape, `id` = partner_id, plus `name`, `partner_type` |
+| `GET /comparisons/timeseries` | `granularity` month\|quarter\|year, `metric` weight\|value | `series: [{period, maritime, aerial, other}]`, empty periods included as 0 |
+
+### Flow records (filters apply)
+`GET /flows?limit=25&offset=0&sort=-value_usd` → `{total, limit, offset, sort, items: [flow + port_name + partner_name]}`
+- `limit` 1–200, `offset` ≥ 0, `sort` ∈ `period`, `weight_t`, `value_usd` (prefix `-` for descending). Unknown weights sort last.
+
+## Notes for a database-backed version
+
+- `flow` table with the fields above; `port` and `partner` reference tables with PostGIS points.
+- Index `flow(period)`, `flow(scope)`, `flow(mode)`, `flow(direction)`, `flow(port_id)`, `flow(partner_id)`.
+- Ingestion (`backend/app/ingest.py`) stays the same; it would write rows instead of keeping a list.

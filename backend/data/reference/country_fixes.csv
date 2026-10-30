@@ -1,0 +1,18 @@
+census_name,centroid_name,iso,lat,lon,note
+Brunei,Brunei Darussalam,,,,Different name
+Burma,Myanmar,,,,Different name
+Cote d'Ivoire,Côte d'Ivoire,,,,Accent
+Democratic Republic of Congo,Congo DRC,,,,Different name
+British Indian Ocean Territories,British Indian Ocean Territory,,,,Plural
+French Southern and Antarctic Lands,French Southern Territories,,,,Different name
+"Korea, North",North Korea,,,,Word order
+"Korea, South",South Korea,,,,Word order
+Reunion,Réunion,,,,Accent
+Russia,Russian Federation,,,,Different name
+St Kitts and Nevis,Saint Kitts and Nevis,,,,Abbreviation
+St Lucia,Saint Lucia,,,,Abbreviation
+St Vincent and the Grenadines,Saint Vincent and the Grenadines,,,,Abbreviation
+Hong Kong,,HK,22.32,114.17,Not in centroid table; approximate
+Macau,,MO,22.20,113.55,Not in centroid table; approximate
+Kosovo,,XK,42.60,20.90,Not in centroid table; approximate
+Taiwan,,TW,23.70,121.00,Not in centroid table; approximate

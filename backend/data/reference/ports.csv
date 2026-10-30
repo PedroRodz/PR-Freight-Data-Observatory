@@ -1,0 +1,12 @@
+census_name,port_id,name,kind,lat,lon,note
+"San Juan, PR (Port)",PR-SJU-SEA,San Juan seaport,seaport,18.4297,-66.0973,San Juan harbor / Puerto Nuevo
+"San Juan International Airport, PR (Port)",PR-SJU-AIR,Luis Muñoz Marín Intl (SJU),airport,18.4394,-66.0018,
+"Ponce, PR (Port)",PR-PON,Ponce,seaport,17.9740,-66.6160,Port of the Americas
+"Mayaguez, PR (Port)",PR-MAY,Mayagüez,seaport,18.2097,-67.1550,
+"Aguadilla, PR (Port)",PR-AGU,Aguadilla (BQN),airport,18.4949,-67.1294,Mostly air cargo through Rafael Hernández Airport (BQN)
+"Fajardo, PR (Port)",PR-FAJ,Fajardo,seaport,18.3350,-65.6300,Approximate location
+"Guanica, PR (Port)",PR-GNC,Guánica,seaport,17.9650,-66.9100,Approximate location; no trade 2023-2025
+"Guayanilla, PR (Port)",PR-GYN,Guayanilla,seaport,17.9950,-66.7700,Approximate location; no trade 2023-2025
+"Humacao, PR (Port)",PR-HUM,Humacao,seaport,18.1600,-65.7500,Approximate location; no trade 2023-2025
+"Jobos, PR (Port)",PR-JOB,Jobos,seaport,17.9450,-66.2100,Approximate location; no trade 2023-2025
+,PR-ALL,Puerto Rico (port not reported),island,18.2200,-66.4500,"Trade with the U.S. mainland is reported for Puerto Rico as a whole, not by port"
