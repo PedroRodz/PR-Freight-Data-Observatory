@@ -39,9 +39,10 @@ vi.mock('maplibre-gl', () => {
       return { disableRotation() {} };
     }
   }
-  return { Map: FakeMap, NavigationControl: class {} };
+  return { Map: FakeMap, NavigationControl: class {}, setWorkerUrl() {} };
 });
 vi.mock('maplibre-gl/dist/maplibre-gl.css', () => ({}));
+vi.mock('maplibre-gl/dist/maplibre-gl-worker.mjs?url', () => ({ default: '' }));
 
 // jsdom lacks these browser APIs
 window.matchMedia ??= () => ({ matches: false, addEventListener() {}, removeEventListener() {} });

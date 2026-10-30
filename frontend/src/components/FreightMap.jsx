@@ -1,3 +1,4 @@
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import * as maplibregl from 'maplibre-gl'; // v6 is ESM-only: namespace import, not default
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
@@ -26,6 +27,7 @@ const VIEWS = {
   pr: [[-67.4, 17.8], [-65.5, 18.6]],
 };
 const EMPTY = { type: 'FeatureCollection', features: [] };
+maplibregl.setWorkerUrl?.(workerUrl);
 const LAYERS = ['ports', 'partners', 'routes'];
 
 const fallbackStyle = () => ({

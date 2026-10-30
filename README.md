@@ -137,5 +137,5 @@ map, KPIs and active comparison have all refreshed. Measured at 340–560 ms in 
 
 - **Map:** MapLibre GL 6 (open-source Mapbox GL fork, no token). `vite.config.js` excludes it from
   Vite's dependency pre-bundling so its web worker loads. A production build (`npm run build`) will
-  need the worker file handled too; this is still to do.
+  need the worker file handled too;
 - **Port coordinates** marked "approximate" in `data/reference/ports.csv` should be confirmed.

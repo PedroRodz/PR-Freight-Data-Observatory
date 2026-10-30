@@ -121,7 +121,8 @@ describe('App', () => {
     mockFetch();
     render(<App />);
     expect(await screen.findByText('$34.2B')).toBeInTheDocument();
-    expect(await screen.findByText(/rising by about 18% per year/)).toBeInTheDocument();
+    expect(await screen.findByText(/Air carries 0\.3% of the weight/)).toBeInTheDocument();
+    expect(await screen.findByText(/No records match these filters/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('checkbox', { name: /Aerial/ }));
     await waitFor(() => expect(window.location.search).toBe('?modes=maritime%2Cother'));
   });
@@ -130,7 +131,8 @@ describe('App', () => {
     mockFetch();
     const { container } = render(<App />);
     await screen.findByText('$34.2B');
-    await screen.findByText(/rising by about 18% per year/);
+    await screen.findByText(/Air carries 0\.3% of the weight/);
+    await screen.findByText(/No records match these filters/);
     // color-contrast needs real layout, which jsdom doesn't do; it is checked in the browser instead.
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.length} node(s)`)).toEqual([]);
