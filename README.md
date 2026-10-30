@@ -1,4 +1,8 @@
-# Freight Data Observatory
+# PR Freight Data Observatory
+
+UPRM Capstone Project, Fall 2026, in collaboration with CETL.
+
+**Team:** Pedro Rodriguez (data and backend), Giovanni Garcia (frontend and design), Alvin Gutierrez (analytics and QA)
 
 A web dashboard of Puerto Rico's trade by sea and air, with foreign countries and with the U.S.
 mainland, built on real U.S. Census Bureau data.
