@@ -10,7 +10,7 @@ mainland, built on real U.S. Census Bureau data.
 ```
 freight-observatory-v2.2/
 ├── backend/
-│   ├── app/                 FastAPI app: main.py → handler → dao (same layout as QueryCrew)
+│   ├── app/                 FastAPI app: main.py → handler → dao
 │   │   ├── census.py        reads the Census port-level "wide" CSV format (foreign trade)
 │   │   ├── possessions.py   reads the Census possessions fixed-width files (U.S. mainland trade)
 │   │   ├── ingest.py        raw files → clean monthly trade flows + data-quality report
