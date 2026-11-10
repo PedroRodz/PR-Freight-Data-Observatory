@@ -102,6 +102,23 @@ async def map_routes(modes: str | None = MODES_Q, start: str | None = START_Q, e
     return freight.map_routes(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
 
 
+@app.get("/api/v1/map/lanes")
+async def map_lanes(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+                    direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
+                    scope: str | None = SCOPE_Q):
+    """Maritime trade along MODELED sea lanes (shortest paths on a shared network), merged into segments."""
+    return freight.map_lanes(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
+
+
+@app.get("/api/v1/map/lanes/{segment_id}")
+async def lane_segment(segment_id: int, modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+                       direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
+                       scope: str | None = SCOPE_Q):
+    """The partners whose modeled route passes through one sea lane segment."""
+    return freight.lane_segment(segment_id, modes=modes, start=start, end=end, direction=direction,
+                                port_id=port_id, partner=partner, scope=scope)
+
+
 # ──────────────────────────────────────────────────────────────────────
 # KPIs
 # ──────────────────────────────────────────────────────────────────────

@@ -62,6 +62,24 @@ export const FIXTURES = {
   '/api/v1/map/ports': fc([]),
   '/api/v1/map/partners': { ...fc([]), unmapped_value_usd: 0 },
   '/api/v1/map/routes': fc([]),
+  '/api/v1/map/lanes': {
+    ...fc([]),
+    departures: fc([]),
+    partner_segments: {},
+    totals: { value_usd: 0, weight_t: 0, import_value_usd: 0, export_value_usd: 0, flows_missing_weight: 0 },
+    not_drawn: { non_maritime_value_usd: 0, unrouted_value_usd: 0, unrouted_partners: [] },
+    maritime_selected: true,
+    modeled: true,
+  },
+  '/api/v1/map/lanes/20': {
+    segment_id: 20,
+    totals: { value_usd: 1000, weight_t: 50, import_value_usd: 600, export_value_usd: 400, flows_missing_weight: 0 },
+    partners: [
+      { partner_id: 'NL', name: 'Netherlands', partner_type: 'country', value_usd: 700, weight_t: 30, share_pct: 70, departure_port: 'Rotterdam', via_other_country: false, pr_ports: ['San Juan seaport'] },
+      { partner_id: 'CH', name: 'Switzerland', partner_type: 'country', value_usd: 300, weight_t: 20, share_pct: 30, departure_port: 'Rotterdam', via_other_country: true, pr_ports: ['San Juan seaport'] },
+    ],
+    modeled: true,
+  },
   '/api/v1/comparisons/by-mode': {
     comparison: 'by-mode',
     rows: [

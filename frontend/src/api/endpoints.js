@@ -17,6 +17,8 @@ export const api = {
   mapPorts: (f, opts) => apiGet(`${V1}/map/ports`, q(f), opts),
   mapPartners: (f, opts) => apiGet(`${V1}/map/partners`, q(f), opts),
   mapRoutes: (f, opts) => apiGet(`${V1}/map/routes`, q(f), opts),
+  mapLanes: (f, opts) => apiGet(`${V1}/map/lanes`, q(f), opts),
+  mapLane: (segmentId, f, opts) => apiGet(`${V1}/map/lanes/${segmentId}`, q(f), opts),
 
   kpis: (f, opts) => apiGet(`${V1}/kpis`, q(f), opts),
 
