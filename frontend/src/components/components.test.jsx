@@ -6,6 +6,7 @@ import App from '../App.jsx';
 import { DEFAULT_FILTERS } from '../lib/filters.js';
 import { FIXTURES, mockFetch } from '../test/fixtures.js';
 import { FilterPanel } from './FilterPanel.jsx';
+import { FreightMap, LaneCard } from './FreightMap.jsx';
 import { KpiStrip } from './KpiStrip.jsx';
 
 const panelProps = { filters: DEFAULT_FILTERS, filterKey: 'k', enabled: true };
@@ -113,6 +114,68 @@ describe('FilterPanel', () => {
   it('shows validation errors inline', () => {
     setup({ validationError: 'Select at least one transport mode.' });
     expect(screen.getByRole('alert')).toHaveTextContent(/Select at least one transport mode\./);
+  });
+});
+
+const paths = (fetchMock) => fetchMock.mock.calls.map(([u]) => new URL(u, 'http://localhost').pathname);
+
+describe('FreightMap', () => {
+  const props = { filterKey: 'k', enabled: true, onSelectPort: () => {}, onSelectPartner: () => {} };
+  const requests = (fetchMock) => fetchMock.mock.calls.map(([u]) => new URL(u, 'http://localhost'));
+  const modesOf = (fetchMock, path) => requests(fetchMock).filter((u) => u.pathname === path).map((u) => u.searchParams.get('modes'));
+
+  it('draws sea trade as lanes and air and other trade as direct lines, together', async () => {
+    const fetchMock = mockFetch();
+    render(<FreightMap filters={DEFAULT_FILTERS} {...props} />);
+    await waitFor(() => expect(paths(fetchMock)).toContain('/api/v1/map/lanes'));
+    await waitFor(() => expect(paths(fetchMock)).toContain('/api/v1/map/routes'));
+    // Direct lines and partner circles leave sea trade out, so nothing is counted twice.
+    expect(new Set(modesOf(fetchMock, '/api/v1/map/routes'))).toEqual(new Set(['aerial,other']));
+    expect(new Set(modesOf(fetchMock, '/api/v1/map/partners'))).toEqual(new Set(['aerial,other']));
+    expect(screen.getByText(/Sea lanes are modeled, not tracked/)).toBeInTheDocument();
+    expect(screen.getByText(/Air and other trade is drawn as straight lines/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Direct lines' })).not.toBeInTheDocument();
+  });
+
+  it('only sea trade: lanes, no direct lines', async () => {
+    const fetchMock = mockFetch();
+    render(<FreightMap filters={{ ...DEFAULT_FILTERS, modes: ['maritime'] }} {...props} />);
+    await waitFor(() => expect(paths(fetchMock)).toContain('/api/v1/map/lanes'));
+    expect(paths(fetchMock)).not.toContain('/api/v1/map/routes');
+    expect(paths(fetchMock)).not.toContain('/api/v1/map/partners');
+  });
+
+  it('only air trade: direct lines, no lanes', async () => {
+    const fetchMock = mockFetch();
+    render(<FreightMap filters={{ ...DEFAULT_FILTERS, modes: ['aerial'] }} {...props} />);
+    await waitFor(() => expect(paths(fetchMock)).toContain('/api/v1/map/routes'));
+    expect(paths(fetchMock)).not.toContain('/api/v1/map/lanes');
+    expect(new Set(modesOf(fetchMock, '/api/v1/map/routes'))).toEqual(new Set(['aerial']));
+    expect(screen.queryByText(/Sea lanes are modeled/)).not.toBeInTheDocument();
+  });
+});
+
+describe('LaneCard', () => {
+  const res = { status: 'success', data: FIXTURES['/api/v1/map/lanes/20'], retry: () => {} };
+
+  it('lists every partner on the segment and highlights one on click', async () => {
+    const onHighlight = vi.fn();
+    render(<LaneCard res={res} highlighted={null} onHighlight={onHighlight} onFilterPartner={() => {}} onClose={() => {}} />);
+    const list = screen.getByRole('list', { name: /Partners on this segment/ });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.getByText(/shared by 2 partners/)).toBeInTheDocument();
+    expect(screen.getByText(/30% · from Rotterdam \(another country\)/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Netherlands/ }));
+    expect(onHighlight).toHaveBeenCalledWith('NL');
+  });
+
+  it('offers to filter to the highlighted partner', async () => {
+    const onFilter = vi.fn();
+    render(<LaneCard res={res} highlighted="CH" onHighlight={() => {}} onFilterPartner={onFilter} onClose={() => {}} />);
+    const list = screen.getByRole('list', { name: /Partners on this segment/ });
+    expect(within(list).getByRole('button', { name: /Switzerland/ })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Filter to Switzerland' }));
+    expect(onFilter).toHaveBeenCalledWith('CH');
   });
 });
 

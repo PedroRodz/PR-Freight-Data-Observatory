@@ -7,8 +7,9 @@ clear HTTP errors instead of unhandled 500s.
 from fastapi import HTTPException
 
 from app.dao.freight_dao import SORTABLE, FreightDAO
+from app.dao.lanes_dao import LanesDAO
 from app.filters import parse_filters
-from app.store import DatabaseUnavailable
+from app.store import DatabaseUnavailable, SeaLanesMissing
 
 
 def _dao(cls):
@@ -16,6 +17,8 @@ def _dao(cls):
         return cls()
     except DatabaseUnavailable as e:
         raise HTTPException(503, f"Data store unavailable: {e}")
+    except SeaLanesMissing as e:
+        raise HTTPException(503, f"Sea lanes unavailable: {e}")
 
 
 def _filters(dao, q):
@@ -48,6 +51,17 @@ class FreightHandler:
     def map_routes(self, **q):
         dao = _dao(FreightDAO)
         return dao.map_routes(_filters(dao, q))
+
+    def map_lanes(self, **q):
+        dao = _dao(LanesDAO)
+        return dao.map_lanes(_filters(dao, q))
+
+    def lane_segment(self, segment_id, **q):
+        dao = _dao(LanesDAO)
+        res = dao.lane_segment(_filters(dao, q), segment_id)
+        if res is None:
+            raise HTTPException(404, f"Unknown sea lane segment: {segment_id}.")
+        return res
 
     def kpis(self, **q):
         dao = _dao(FreightDAO)

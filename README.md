@@ -8,7 +8,7 @@ A web dashboard of Puerto Rico's trade by sea and air, with foreign countries an
 mainland, built on real U.S. Census Bureau data.
 
 ```
-freight-observatory-v2.2/
+PR-Freight-Data-Observatory/
 ├── backend/
 │   ├── app/                 FastAPI app: main.py → handler → dao
 │   │   ├── census.py        reads the Census port-level "wide" CSV format (foreign trade)
@@ -16,17 +16,21 @@ freight-observatory-v2.2/
 │   │   ├── ingest.py        raw files → clean monthly trade flows + data-quality report
 │   │   ├── store.py         holds the ingested data (stand-in for a database)
 │   │   ├── filters.py       the shared filter contract
-│   │   ├── dao/             KPIs, comparisons, map layers, records
+│   │   ├── dao/             KPIs, comparisons, map layers, sea lanes, records
 │   │   └── handler/         validation and error mapping
 │   ├── data/
 │   │   ├── raw/census/      port-level downloads, exactly as Census provided them (never edited)
 │   │   ├── raw/census_possessions/  monthly POSHS10M ZIP files, as Census provides them
 │   │   ├── raw/reference/   country centroids (MIT licence, gavinr/world-countries-centroids)
-│   │   └── reference/       our own tables: ports.csv, us_districts.csv, country_fixes.csv, countries.csv (generated)
-│   ├── scripts/             explore_census.py, build_countries.py
+│   │   ├── raw/searoute/    sea-lane network and world ports (Apache-2.0, searoute-py)
+│   │   └── reference/       our own tables: ports.csv, us_districts.csv, country_fixes.csv, sea_lane_departures.csv,
+│   │                        plus generated countries.csv and sea_lanes.json
+│   ├── scripts/             explore_census.py, build_countries.py, build_sea_lanes.py
 │   └── tests/
 ├── frontend/                React + Vite + MapLibre
-└── docs/API_CONTRACT.md     the endpoints and response shapes
+└── docs/
+    ├── API_CONTRACT.md      the endpoints and response shapes
+    └── SEA_LANES.md         how the modeled sea lanes are built
 ```
 
 ## Run it
@@ -65,9 +69,11 @@ Open http://localhost:5173. Vite forwards `/api/*` to port 8000.
   direction, by one mode. See `docs/API_CONTRACT.md`.
 - **Not covered:** trucking or any movement within Puerto Rico; individual shipments; commodity
   detail (both sources have it, but it's summed away for now).
-- **The map** joins a partner's location to a Puerto Rico port. It shows who trades with whom, not
-  the routes ships or planes took. Census assigns foreign imports to the country of origin and
-  exports to the country of destination, which is not necessarily where the ship sailed from.
+- **The map** draws sea trade along modeled sea lanes and air and "other" trade as direct lines
+  from a partner's location to a Puerto Rico port. Neither shows the route a ship or plane actually
+  took: the data says who trades with whom, not how. Census assigns foreign imports to the country
+  of origin and exports to the country of destination, which is not necessarily where the ship
+  sailed from.
 
 ### Adding or refreshing data
 
@@ -99,13 +105,13 @@ Restart the backend after adding files.
   territories in the same files (USVI, Guam…) are skipped.
 - A previous-period comparison is only shown when every selected source covers it.
 
-These are prototype defaults
+These are prototype defaults.
 
 ## Testing
 
 ```bash
-cd backend && python -m unittest discover -s tests -t .     # 34 tests (or: pytest tests)
-cd frontend && npm test                                      # Vitest + React Testing Library + axe-core
+cd backend && python -m unittest discover -s tests -t .     # 44 tests (or: pytest tests)
+cd frontend && npm test                                      # 47 tests: Vitest + React Testing Library + axe-core
 ```
 
 - **Ingestion fixture tests** write a tiny file in the exact Census layout, with one planted
@@ -119,8 +125,12 @@ cd frontend && npm test                                      # Vitest + React Te
   and require an exact match. Nothing lost, nothing double counted.
 - **Arithmetic tests** recompute every KPI, comparison, map layer and time series by hand
   (Objectives 4 and 5).
+- **Sea lane tests** check that every partner with sea trade has a route, that every route is one
+  connected line from its departure port to the Puerto Rico port, and that each lane segment's
+  value equals the sum of the partners using it, to the dollar.
 - **Frontend tests** cover filter/URL logic, formatting, KPI rendering, error and retry,
-  filter controls, and an automated accessibility scan.
+  filter controls, which modes go on sea lanes vs direct lines, the lane card, and an automated
+  accessibility scan.
 
 **Simulating failures** (graceful degradation):
 ```bash
@@ -131,11 +141,19 @@ On Windows PowerShell: `$env:FO_SIMULATE_FAIL="db"; uvicorn app.main:app --port 
 In Command Prompt: `set FO_SIMULATE_FAIL=db` then run uvicorn.
 
 **Objective 3 timer:** the header shows "Views updated in N ms", from a filter change until the
-map, KPIs and active comparison have all refreshed. Measured at 340–560 ms in Chromium.
+map, KPIs and active comparison have all refreshed. Measured at 450–600 ms in Chromium with sea lanes and direct lines both shown.
 
 ## Notes
 
-- **Map:** MapLibre GL 6 (open-source Mapbox GL fork, no token). `vite.config.js` excludes it from
-  Vite's dependency pre-bundling so its web worker loads. A production build (`npm run build`) will
-  need the worker file handled too;
+- **Map:** MapLibre GL 6 (open-source Mapbox GL fork, no token). It draws in a web worker loaded
+  from its own file: `FreightMap.jsx` imports that file with `?url` and passes it to
+  `setWorkerUrl`, so the worker is found in `npm run build` too. `vite.config.js` also excludes
+  MapLibre from dependency pre-bundling for `npm run dev`.
+- **Production build:** `npm run build`, then `npm run preview` (http://localhost:4173) to try it.
+  Both dev and preview forward `/api` to the backend on port 8000.
+- **Sea lanes:** maritime trade is drawn along MODELED sea routes (shortest paths on a shared
+  shipping-lane network), so routes going the same way merge into trunks; click a lane for its
+  partners. Air and "other" trade is drawn as direct lines. The Transport mode checkboxes decide
+  what is shown. Rebuilding the routes needs `pip install numpy`; the app doesn't. See
+  `docs/SEA_LANES.md`.
 - **Port coordinates** marked "approximate" in `data/reference/ports.csv` should be confirmed.
