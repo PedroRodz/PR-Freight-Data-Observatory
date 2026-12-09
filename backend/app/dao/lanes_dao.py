@@ -7,27 +7,26 @@ ship took. Each partner's route is the shortest path on a shared sea-lane networ
 scripts/build_sea_lanes.py). Only maritime trade is drawn; air and 'other' value is reported
 in `not_drawn` so the map can say what it is leaving out.
 
-SQL equivalent (with a route_segment(partner_id, port_id, segment_id) table):
-    SELECT rs.segment_id, SUM(f.value_usd), SUM(f.weight_t)
-    FROM flow f JOIN route_segment rs USING (partner_id, port_id)
-    WHERE f.mode = 'maritime' AND <filters> GROUP BY rs.segment_id
+The trade totals come from the backend (SQL GROUP BY partner, port, mode and direction in
+PostgreSQL); the route geometry is reference data built offline into data/reference/sea_lanes.json.
 """
 
 from collections import defaultdict
 
-from app.filters import apply_filters
-from app.store import get_sea_lanes, get_store
+from app.dao.backends import get_backend
+from app.store import get_sea_lanes
 
 
 def _totals():
     return {"value_usd": 0, "weight_t": 0.0, "import_value_usd": 0, "export_value_usd": 0, "flows_missing_weight": 0}
 
 
-def _add(t, fl):
-    t["value_usd"] += fl["value_usd"]
-    t["weight_t"] += fl["weight_t"] or 0
-    t[f"{fl['direction']}_value_usd"] += fl["value_usd"]
-    t["flows_missing_weight"] += fl["weight_t"] is None
+def _add(t, g):
+    """Add one group row (grouped by partner, port, mode and direction) to a running total."""
+    t["value_usd"] += g["value_usd"]
+    t["weight_t"] += g["weight_t"]
+    t[f"{g['direction']}_value_usd"] += g["value_usd"]
+    t["flows_missing_weight"] += g["missing_weight"]
 
 
 def _out(t):
@@ -36,25 +35,25 @@ def _out(t):
 
 class LanesDAO:
 
-    def __init__(self):
-        self.store = get_store()
+    def __init__(self, backend=None):
+        self.backend = backend or get_backend()
+        self.store = self.backend.reference()
         self.lanes = get_sea_lanes()
 
     def _route_totals(self, f):
         """Maritime totals per (partner, port), plus what can't be drawn on the lanes."""
-        flows = apply_filters(self.store["flows"], f)
         per_route = defaultdict(_totals)
         not_drawn = {"non_maritime_value_usd": 0, "unrouted_value_usd": 0, "unrouted_partners": set()}
-        for fl in flows:
-            if fl["mode"] != "maritime":
-                not_drawn["non_maritime_value_usd"] += fl["value_usd"]
+        for g in self.backend.grouped(f, ["partner_id", "port_id", "mode", "direction"]):
+            if g["mode"] != "maritime":
+                not_drawn["non_maritime_value_usd"] += g["value_usd"]
                 continue
-            key = f"{fl['partner_id']}|{fl['port_id']}"
+            key = f"{g['partner_id']}|{g['port_id']}"
             if key not in self.lanes["routes"]:
-                not_drawn["unrouted_value_usd"] += fl["value_usd"]
-                not_drawn["unrouted_partners"].add(fl["partner_id"])
+                not_drawn["unrouted_value_usd"] += g["value_usd"]
+                not_drawn["unrouted_partners"].add(g["partner_id"])
                 continue
-            _add(per_route[key], fl)
+            _add(per_route[key], g)
         not_drawn["unrouted_partners"] = sorted(not_drawn["unrouted_partners"])
         return per_route, not_drawn
 
@@ -86,7 +85,7 @@ class LanesDAO:
             segments.append({"type": "Feature", "id": sid,
                              "geometry": {"type": "LineString", "coordinates": self.lanes["segments"][sid]["coords"]},
                              "properties": {"segment_id": sid, **_out(t), "partners": len(partners)}})
-        segments.sort(key=lambda ft: ft["properties"]["value_usd"])     # small first, so big trunks draw on top
+        segments.sort(key=lambda ft: (ft["properties"]["value_usd"], ft["id"]))     # small first, so big trunks draw on top
 
         departures = []
         for pid, t in partner_totals.items():
@@ -96,7 +95,7 @@ class LanesDAO:
                                "properties": {**self._partner(pid), **_out(t), "departure_port": s["port"],
                                               "departure_locode": s["locode"],
                                               "via_other_country": s["via_other_country"]}})
-        departures.sort(key=lambda ft: -ft["properties"]["value_usd"])
+        departures.sort(key=lambda ft: (-ft["properties"]["value_usd"], ft["id"]))
 
         return {
             "type": "FeatureCollection",
@@ -135,6 +134,6 @@ class LanesDAO:
             out.append({**self._partner(pid), **_out(r), "pr_ports": ports,
                         "share_pct": round(100 * r["value_usd"] / total["value_usd"], 1) if total["value_usd"] else None,
                         "departure_port": s["port"], "via_other_country": s["via_other_country"]})
-        out.sort(key=lambda r: -r["value_usd"])
+        out.sort(key=lambda r: (-r["value_usd"], r["partner_id"]))
         return {"segment_id": segment_id, "filters": f.as_dict(), "totals": _out(total),
                 "partners": out, "modeled": True}

@@ -23,6 +23,12 @@ describe('money and weight', () => {
     expect(formatTonnes(28787)).toBe('28,787 t');
     expect(formatTonnes(0.034)).toBe('0.03 t');
   });
+  it('puts the minus sign before the $ for decreases (regression: the table showed "$-2B")', () => {
+    expect(formatUSD(-1_950_000_000)).toBe('−$2B');
+    expect(formatUSD(-8443)).toBe('−$8,443');
+    expect(formatTonnes(-22_600)).toBe('−22,600 t');
+    expect(formatTonnes(-1_200_000)).toBe('−1.2M t');
+  });
   it('shows a dash for missing values instead of 0 or NaN', () => {
     expect(formatUSD(null)).toBe('—');
     expect(formatTonnes(undefined)).toBe('—');

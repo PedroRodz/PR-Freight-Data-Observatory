@@ -1,16 +1,15 @@
 """
-store.py — the data layer. Plays the role database_credentials.py played in QueryCrew:
-every DAO calls get_store() to reach the data. Today that is the ingested Census files held
-in memory; with PostgreSQL it would hand out a database connection instead.
+store.py — the in-memory data store (DATA_STORE=memory): the Census files ingested once and held
+in memory. The PostgreSQL store lives in db.py and dao/backends.py; the ETL loader also uses this
+module's ingestion to fill the database, and the tests use it to recompute every number by hand.
 
-Failure simulation (for testing the frontend's graceful degradation):
+Failure simulation (for testing the frontend's graceful degradation), for either store:
     FO_SIMULATE_FAIL=db            every data endpoint returns 503
     FO_SIMULATE_LATENCY_MS=800     adds artificial latency to every request
 """
 
 import json
 import os
-import time
 from functools import lru_cache
 from pathlib import Path
 
@@ -41,11 +40,7 @@ def _load():
 
 
 def get_store():
-    ms = int(os.getenv("FO_SIMULATE_LATENCY_MS", "0") or 0)
-    if ms > 0:
-        time.sleep(ms / 1000)
-    if "db" in simulated_failures():
-        raise DatabaseUnavailable("Simulated outage (FO_SIMULATE_FAIL=db)")
+    """The ingested data. The simulated failures are applied by dao/backends.get_backend(), for both stores."""
     return _load()
 
 

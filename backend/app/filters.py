@@ -39,7 +39,18 @@ class FlowFilters:
                 "direction": self.direction, "port_id": self.port_id, "partner": self.partner}
 
     def scopes(self):
-        return (self.scope,) if self.scope else SCOPES
+        """The data sources this selection can actually draw on.
+
+        An explicit scope wins. Otherwise a port or partner narrows it: mainland shipments are only
+        recorded island-wide (port PR-ALL) and their partners are districts (US-xx), so a single
+        island port or a foreign partner can only ever match foreign-trade records, and vice versa."""
+        if self.scope:
+            return (self.scope,)
+        if self.port_id:
+            return ("domestic",) if self.port_id == "PR-ALL" else ("international",)
+        if self.partner:
+            return ("domestic",) if self.partner.startswith("US-") else ("international",)
+        return SCOPES
 
 
 def parse_filters(scope=None, modes=None, start=None, end=None, direction=None, port_id=None, partner=None,

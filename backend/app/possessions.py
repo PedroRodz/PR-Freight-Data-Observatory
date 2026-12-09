@@ -67,6 +67,7 @@ def ingest_possessions(folder, districts, problems):
     month_sum = defaultdict(int)              # (year, direction, district) -> sum of monthly values we used
     latest = {}                               # year -> (latest month, {(direction, district): year-to-date value})
     seen = set()
+    period_file = {}                          # month -> the file its lines came from
 
     def note(reason, detail):
         if sum(1 for p in problems if p["reason"] == reason) < 3:
@@ -120,6 +121,7 @@ def ingest_possessions(folder, districts, problems):
             stats["lines_used"] += 1
             month_sum[(r["year"], direction, r["dist"])] += r["value_mo"]
             a = agg[(direction, period, partner["partner_id"])]
+            period_file.setdefault(period, fname)       # the raw file each month's flows come from
             for k in ("value", "ves_val", "ves_swt", "air_val", "air_swt"):
                 a[k] += r[f"{k}_mo"]
 
@@ -146,7 +148,7 @@ def ingest_possessions(folder, districts, problems):
         partner = by_pid[pid]
         base = {"scope": "domestic", "direction": direction, "period": period, "port_id": PR_PORT_ID,
                 "country_iso": "US", "partner_id": pid, "partner_type": "us_district",
-                "containerized_weight_t": None, "containerized_value_usd": None}
+                "containerized_weight_t": None, "containerized_value_usd": None, "source_file": period_file[period]}
 
         def add(mode, weight_kg, value):
             weight_t = round(weight_kg / 1000, 3) if weight_kg else None

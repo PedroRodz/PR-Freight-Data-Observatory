@@ -5,3 +5,9 @@ dist/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Local Windows helper scripts (not part of the repo)
+start.bat
+stop.bat
+reload-data.bat
+test.bat

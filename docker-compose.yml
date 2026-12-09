@@ -1,0 +1,62 @@
+# Freight Data Observatory: database + loader + API.
+#
+#   docker compose up --build        start everything (first time: downloads the PostGIS image)
+#   docker compose down              stop (the data stays in the pgdata volume)
+#   docker compose down -v           stop AND delete the database
+#
+# Settings come from .env in this folder. The frontend runs outside Docker:
+# cd frontend && npm run dev, and Vite forwards /api to the API on port 8000.
+
+services:
+
+  # PostgreSQL 16 with PostGIS
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: ${DB_NAME:-freight}
+      POSTGRES_USER: ${DB_USER:-observatory}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    ports:
+      - "${DB_PORT:-5433}:5432"          # on your laptop: localhost:5433 (5432 is often taken by a local PostgreSQL)
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  # One-shot loader: Census files -> ingestion pipeline -> database. Runs on every `up` (about 10 s).
+  # backend/data is mounted from your folder, so after adding Census files a reload is just:
+  #   docker compose run --rm etl      then      docker compose restart api
+  etl:
+    build: ./backend
+    command: ["python", "-m", "etl.load_database"]
+    volumes:
+      - ./backend/data:/app/data:ro
+    environment: &database
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${DB_NAME:-freight}
+      DB_USER: ${DB_USER:-observatory}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_SSLMODE: disable                # same machine, private Docker network
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The REST API, reading from the database
+  api:
+    build: ./backend
+    environment:
+      <<: *database
+      DATA_STORE: postgres
+    ports:
+      - "8000:8000"
+    depends_on:
+      etl:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  pgdata:
