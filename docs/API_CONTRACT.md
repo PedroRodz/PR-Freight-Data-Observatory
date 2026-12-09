@@ -1,10 +1,10 @@
 # API contract (v1)
 
 The agreement between the frontend and the backend: paths, parameters and response shapes.
-The backend in `backend/app/` implements it today from two U.S. Census Bureau sources: port-level
-foreign trade (USA Trade Online) and Trade with U.S. Possessions (U.S. mainland ↔ Puerto Rico). Any other
-implementation (e.g. a PostgreSQL-backed one) should keep it identical, so the frontend only
-changes its base URL.
+The backend in `backend/app/` implements it from two U.S. Census Bureau sources: port-level
+foreign trade (USA Trade Online) and Trade with U.S. Possessions (U.S. mainland ↔ Puerto Rico),
+read either from PostgreSQL (`DATA_STORE=postgres`) or from memory (`DATA_STORE=memory`). Both
+return identical responses; `tests/test_database.py` checks it.
 
 If something needs to change, update this file, the backend, and `frontend/src/api/endpoints.js`
 in the same pull request.
@@ -72,7 +72,7 @@ that starts later (mainland data from 2025) from showing up as fake growth.
 | Path | Returns |
 |---|---|
 | `GET /health` | `{"status": "ok"}` |
-| `GET /meta` | `{dataset: {name, start, end, months[], flows, is_mock, accessed_on[]}, coverage, scopes[], modes[], directions[]}` |
+| `GET /meta` | `{dataset: {name, start, end, months[], flows, is_mock, store, accessed_on[]}, coverage, scopes[], modes[], directions[]}` (`store`: `postgres` or `memory`) |
 | `GET /ports` | `[{port_id, name, kind, lat, lon, note, has_trade}]` |
 | `GET /partners` | `[{partner_id, name, type, country_iso, lat, lon, note}]` (partners with trade) |
 | `GET /meta/ingestion` | Ingestion report: `flows`, `flows_by_scope`, `coverage`, `totals` and per-file `sources` for foreign trade, `domestic` (files, lines read, other territories skipped, zero-month lines, duplicates, unknown district, lines used, flows per mode, other value, unmapped value, year-to-date check mismatches), `reference`, `problem_examples`, `policies` |
@@ -112,8 +112,20 @@ that starts later (mainland data from 2025) from showing up as fake growth.
 `GET /flows?limit=25&offset=0&sort=-value_usd` → `{total, limit, offset, sort, items: [flow + port_name + partner_name]}`
 - `limit` 1–200, `offset` ≥ 0, `sort` ∈ `period`, `weight_t`, `value_usd` (prefix `-` for descending). Unknown weights sort last.
 
-## Notes for a database-backed version
+## The database
 
-- `flow` table with the fields above; `port` and `partner` reference tables with PostGIS points.
-- Index `flow(period)`, `flow(scope)`, `flow(mode)`, `flow(direction)`, `flow(port_id)`, `flow(partner_id)`.
-- Ingestion (`backend/app/ingest.py`) stays the same; it would write rows instead of keeping a list.
+`backend/sql/schema.sql` (PostgreSQL 16 + PostGIS), loaded by `backend/etl/load_database.py`:
+
+| Table | Rows | Holds |
+|---|---|---|
+| `port` | 11 | Puerto Rico ports and `PR-ALL`, with a PostGIS point |
+| `partner` | 222 | countries and mainland customs districts, with a PostGIS point (NULL if unknown) |
+| `source` | 14 | the raw Census file behind each flow |
+| `flow` | 16,047 | the flow records above, plus `source_file` |
+| `ingestion_run` | 1 per load | the ingestion report (JSONB) served by `/meta/ingestion` |
+
+- Every endpoint is answered with `GROUP BY` queries on `flow`, filtered by a parameterized
+  `WHERE` built from the shared filters (`app/dao/backends.py`). Indexes: `flow(period)`,
+  `flow(scope, mode, period)`, `flow(port_id, period)`, `flow(partner_id, period)`.
+- A database that can't be reached gives `503`, like the simulated outage.
+- Flow records include `source_file` (also in memory mode).

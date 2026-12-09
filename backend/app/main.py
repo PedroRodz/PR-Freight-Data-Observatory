@@ -2,21 +2,29 @@
 main.py — Freight Data Observatory API.
 
 Same layout as QueryCrew: main.py defines the routes -> handler validates -> DAO gets the data.
-Data comes from U.S. Census Bureau USA Trade Online port-level files, ingested at startup.
+Data comes from U.S. Census Bureau files: USA Trade Online port-level trade and Trade with U.S.
+Possessions. DATA_STORE (in .env or the environment) picks where the API reads them:
+    postgres   the PostgreSQL/PostGIS database loaded by etl/load_database.py (what docker-compose runs)
+    memory     the Census files ingested into memory at startup (default; no database needed)
 
 Run (from the backend folder):
     pip install -r requirements.txt
     uvicorn app.main:app --reload --port 8000
+
+Routes are plain `def`, so FastAPI runs them in its thread pool: a database call in one request
+doesn't hold up the others.
 Interactive docs: http://127.0.0.1:8000/docs
 """
 
 import os
 
-from fastapi import FastAPI, Query
+from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from app.dao.backends import get_backend
 from app.handler.freight import FreightHandler
-from app.store import DatabaseUnavailable, get_store
+from app.store import DatabaseUnavailable
 
 app = FastAPI(
     title="Freight Data Observatory API",
@@ -34,11 +42,19 @@ app.add_middleware(
 
 freight = FreightHandler()
 
-# Ingest the Census files once, now, at startup, so the first visitor doesn't wait ~1.5 s for it.
+
+@app.exception_handler(DatabaseUnavailable)
+def data_store_down(request: Request, exc: DatabaseUnavailable):
+    """The database (or the simulated outage) failed mid-request: a clear 503, never a bare 500."""
+    return JSONResponse(status_code=503, content={"detail": f"Data store unavailable: {exc}"})
+
+
+# Warm up at startup, so the first visitor doesn't wait: the memory store ingests the Census files
+# (~2 s); the PostgreSQL store reads its reference tables. DATA_STORE picks which (default: memory).
 try:
-    get_store()
+    get_backend().reference()
 except DatabaseUnavailable:
-    pass   # simulated outage: endpoints will report it with a clear 503
+    pass   # database down or simulated outage: endpoints will report it with a clear 503
 
 # Shared filter parameters, accepted by every data endpoint
 MODES_Q = Query(default=None, description="Comma list: maritime,aerial,other")
@@ -54,27 +70,27 @@ SCOPE_Q = Query(default=None, description="international (foreign countries) | d
 # REFERENCE / META
 # ──────────────────────────────────────────────────────────────────────
 @app.get("/api/v1/health")
-async def health():
+def health():
     return {"status": "ok"}
 
 
 @app.get("/api/v1/meta")
-async def meta():
+def meta():
     return freight.meta()
 
 
 @app.get("/api/v1/ports")
-async def ports():
+def ports():
     return freight.ports()
 
 
 @app.get("/api/v1/partners")
-async def partners():
+def partners():
     return freight.partners()
 
 
 @app.get("/api/v1/meta/ingestion")
-async def ingestion_report():
+def ingestion_report():
     return freight.ingestion_report()
 
 
@@ -82,28 +98,28 @@ async def ingestion_report():
 # MAP LAYERS (GeoJSON)
 # ──────────────────────────────────────────────────────────────────────
 @app.get("/api/v1/map/ports")
-async def map_ports(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def map_ports(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                     direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
     return freight.map_ports(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
 
 
 @app.get("/api/v1/map/partners")
-async def map_partners(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def map_partners(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                         direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
     return freight.map_partners(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
 
 
 @app.get("/api/v1/map/routes")
-async def map_routes(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def map_routes(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                      direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
     return freight.map_routes(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
 
 
 @app.get("/api/v1/map/lanes")
-async def map_lanes(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def map_lanes(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                     direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
     """Maritime trade along MODELED sea lanes (shortest paths on a shared network), merged into segments."""
@@ -111,7 +127,7 @@ async def map_lanes(modes: str | None = MODES_Q, start: str | None = START_Q, en
 
 
 @app.get("/api/v1/map/lanes/{segment_id}")
-async def lane_segment(segment_id: int, modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def lane_segment(segment_id: int, modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                        direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                        scope: str | None = SCOPE_Q):
     """The partners whose modeled route passes through one sea lane segment."""
@@ -123,7 +139,7 @@ async def lane_segment(segment_id: int, modes: str | None = MODES_Q, start: str 
 # KPIs
 # ──────────────────────────────────────────────────────────────────────
 @app.get("/api/v1/kpis")
-async def kpis(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def kpis(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
     return freight.kpis(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
@@ -133,28 +149,28 @@ async def kpis(modes: str | None = MODES_Q, start: str | None = START_Q, end: st
 # COMPARISONS
 # ──────────────────────────────────────────────────────────────────────
 @app.get("/api/v1/comparisons/by-mode")
-async def by_mode(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def by_mode(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                   direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
     return freight.by_mode(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
 
 
 @app.get("/api/v1/comparisons/by-scope")
-async def by_scope(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def by_scope(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                    direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                    scope: str | None = SCOPE_Q):
     return freight.by_scope(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
 
 
 @app.get("/api/v1/comparisons/period-over-period")
-async def period_over_period(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+def period_over_period(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                              direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
     return freight.period_over_period(modes=modes, start=start, end=end, direction=direction, port_id=port_id, partner=partner, scope=scope)
 
 
 @app.get("/api/v1/comparisons/by-port")
-async def by_port(limit: int = Query(default=10), metric: str = Query(default="weight_t"),
+def by_port(limit: int = Query(default=10), metric: str = Query(default="weight_t"),
                   modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                   direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
@@ -162,7 +178,7 @@ async def by_port(limit: int = Query(default=10), metric: str = Query(default="w
 
 
 @app.get("/api/v1/comparisons/by-partner")
-async def by_partner(limit: int = Query(default=10), metric: str = Query(default="weight_t"),
+def by_partner(limit: int = Query(default=10), metric: str = Query(default="weight_t"),
                      modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                      direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
@@ -170,7 +186,7 @@ async def by_partner(limit: int = Query(default=10), metric: str = Query(default
 
 
 @app.get("/api/v1/comparisons/timeseries")
-async def timeseries(granularity: str = Query(default="month"), metric: str = Query(default="weight"),
+def timeseries(granularity: str = Query(default="month"), metric: str = Query(default="weight"),
                      modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                      direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):
@@ -182,7 +198,7 @@ async def timeseries(granularity: str = Query(default="month"), metric: str = Qu
 # FLOW RECORDS (paginated table)
 # ──────────────────────────────────────────────────────────────────────
 @app.get("/api/v1/flows")
-async def flows(limit: int = Query(default=25), offset: int = Query(default=0), sort: str = Query(default="-period"),
+def flows(limit: int = Query(default=25), offset: int = Query(default=0), sort: str = Query(default="-period"),
                 modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
                 direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
                     scope: str | None = SCOPE_Q):

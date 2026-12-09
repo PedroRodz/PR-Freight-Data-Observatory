@@ -41,6 +41,11 @@ maplibregl.setWorkerUrl?.(workerUrl);
 const HOVER_LAYERS = ['ports', 'departures', 'partners', 'lanes', 'routes'];
 const CLICK_LAYERS = ['ports', 'departures', 'partners', 'lanes'];
 
+// How long the basemap may take before the plain background is shown, and how often to try again.
+const BASEMAP_TIMEOUT_MS = 15000;
+const BASEMAP_RETRY_MS = 10000;
+const BASEMAP_RETRIES = 6;
+
 const fallbackStyle = () => ({
   version: 8,
   sources: {},
@@ -79,6 +84,8 @@ export function FreightMap({ filters, filterKey, enabled, onSelectPort, onSelect
   const [hoverPartner, setHoverPartner] = useState(null); // route highlighted while hovering
   const [pinnedPartner, setPinnedPartner] = useState(null); // route highlighted from a card
   const dark = usePrefersDark();
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
   // Sea trade goes on the lanes; air and other trade on direct lines. Each part is fetched with
   // its own modes, so a partner's circle and line never double-count what the lanes show.
   const lanesOn = filters.modes.includes('maritime');
@@ -111,14 +118,42 @@ export function FreightMap({ filters, filterKey, enabled, onSelectPort, onSelect
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     map.touchZoomRotate.disableRotation();
 
+    // Basemap loading. A slow first load (cold dev server, busy laptop) used to leave the plain
+    // fallback for good. Now the map waits longer, and after falling back it keeps checking whether
+    // the basemap is reachable, switching to it as soon as it is. The trade data shows throughout.
     let styleReady = false;
+    let timer;
+    let retryTimer;
+    let retries = 0;
+    const waitForStyle = () => {
+      styleReady = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => !styleReady && fallBack(), BASEMAP_TIMEOUT_MS);
+    };
+    const tryBasemapAgain = async () => {
+      if (!mapRef.current || !fellBackRef.current) return;
+      const url = darkRef.current ? STYLE_DARK : STYLE_LIGHT;
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!mapRef.current || !fellBackRef.current) return;
+        fellBackRef.current = false;
+        setBasemapFailed(false);
+        waitForStyle();
+        map.setStyle(url, { diff: false });
+      } catch {
+        if (++retries <= BASEMAP_RETRIES) retryTimer = setTimeout(tryBasemapAgain, BASEMAP_RETRY_MS);
+      }
+    };
     const fallBack = () => {
       if (fellBackRef.current) return;
+      clearTimeout(timer);
       fellBackRef.current = true;
       setBasemapFailed(true);
       map.setStyle(fallbackStyle(), { diff: false });
+      if (++retries <= BASEMAP_RETRIES) retryTimer = setTimeout(tryBasemapAgain, BASEMAP_RETRY_MS);
     };
-    const timer = setTimeout(() => !styleReady && fallBack(), 7000);
+    waitForStyle();
     map.on('error', () => {
       if (!styleReady) fallBack();
     });
@@ -155,6 +190,7 @@ export function FreightMap({ filters, filterKey, enabled, onSelectPort, onSelect
 
     return () => {
       clearTimeout(timer);
+      clearTimeout(retryTimer);
       map.remove();
       mapRef.current = null;
     };

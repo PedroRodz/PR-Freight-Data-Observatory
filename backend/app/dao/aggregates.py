@@ -1,57 +1,55 @@
-"""Pure aggregation helpers over flow records. No I/O, so tests can recompute every number by hand."""
-
-from collections import defaultdict
+"""
+Pure aggregation helpers over GROUPED rows (see backends.py for what a group row carries).
+No I/O, so the same code turns either backend's sums into the API's numbers, and tests can
+recompute every number by hand from the raw flows.
+"""
 
 from app.filters import MODES
 
 
-def weight(flows):
-    """Total tonnes. Flows with unknown weight (other / missing) contribute nothing."""
-    return sum(f["weight_t"] for f in flows if f["weight_t"] is not None)
+def total(rows, field, **match):
+    """Sum `field` over the group rows whose keys equal `match`, e.g. total(rows, "weight_t", direction="import")."""
+    return sum(r[field] for r in rows if all(r[k] == v for k, v in match.items()))
 
 
-def value(flows):
-    return sum(f["value_usd"] for f in flows)
-
-
-def kpi_values(flows):
-    weighed = [f for f in flows if f["weight_t"] is not None]
-    w = weight(weighed)
-    imp = weight(f for f in weighed if f["direction"] == "import")
-    exp = weight(f for f in weighed if f["direction"] == "export")
-    # Containerized detail only exists in the port-level (international) data
-    sea = [f for f in weighed if f["mode"] == "maritime" and f["containerized_weight_t"] is not None]
-    sea_w = weight(sea)
+def kpi_values(rows, partners):
+    """rows: grouped by (direction, mode). partners: number of distinct partner countries
+    (the U.S. mainland counts as one), which a sum can't give, so the caller counts it."""
+    w = total(rows, "weight_t")
+    imp = total(rows, "weight_t", direction="import")
+    exp = total(rows, "weight_t", direction="export")
+    weighed_v = total(rows, "weighed_value_usd")
+    # Containerized detail only exists for foreign sea freight (port-level files)
+    cont = total(rows, "cont_weight_t", mode="maritime")
+    cont_base = total(rows, "cont_base_weight_t", mode="maritime")
     return {
         "weight_t": round(w, 1),
-        "value_usd": value(flows),
-        "value_per_t": round(value(weighed) / w, 2) if w else None,     # only flows that HAVE a weight
-        "partners": len({f["country_iso"] for f in flows}),      # the U.S. mainland counts as one partner
+        "value_usd": total(rows, "value_usd"),
+        "value_per_t": round(weighed_v / w, 2) if w else None,      # only flows that HAVE a weight
+        "partners": partners,
         "import_share_pct": round(100 * imp / (imp + exp), 1) if (imp + exp) else None,
-        "containerized_share_pct": round(100 * sum(f["containerized_weight_t"] or 0 for f in sea) / sea_w, 1) if sea_w else None,
+        "containerized_share_pct": round(100 * cont / cont_base, 1) if cont_base else None,
     }
 
 
-def by_mode_rows(flows):
-    groups = defaultdict(list)
-    for f in flows:
-        groups[f["mode"]].append(f)
-    total_w, total_v = weight(flows), value(flows)
-    rows = []
+def by_mode_rows(rows):
+    """rows: grouped by mode (or by mode plus anything else, which is summed over)."""
+    total_w, total_v = total(rows, "weight_t"), total(rows, "value_usd")
+    out = []
     for mode in MODES:
-        g = groups.get(mode, [])
-        w, v = weight(g), value(g)
-        weighed_v = value(f for f in g if f["weight_t"] is not None)
-        rows.append({
+        n = total(rows, "n", mode=mode)
+        w, v = total(rows, "weight_t", mode=mode), total(rows, "value_usd", mode=mode)
+        weighed_v = total(rows, "weighed_value_usd", mode=mode)
+        out.append({
             "mode": mode,
-            "flows": len(g),
+            "flows": n,
             "weight_t": round(w, 1) if mode != "other" else None,     # 'other' never has weight
             "value_usd": v,
             "weight_share_pct": round(100 * w / total_w, 1) if total_w and mode != "other" else None,
             "value_share_pct": round(100 * v / total_v, 1) if total_v else 0.0,
             "value_per_t": round(weighed_v / w, 2) if w else None,
         })
-    return rows
+    return out
 
 
 def pct_change(current, previous):

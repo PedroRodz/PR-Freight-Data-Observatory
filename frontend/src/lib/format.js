@@ -14,15 +14,17 @@ export const UNIT_LABELS = {
 
 const missing = (v) => v === null || v === undefined || Number.isNaN(v);
 
-/** "$34.2B", "$770.1M", "$8,443" */
+/** "$34.2B", "$770.1M", "$8,443"; a decrease as "−$1.9B" (sign before the $, true minus sign). */
 export function formatUSD(v) {
   if (missing(v)) return '—';
-  return Math.abs(v) >= 100_000 ? `$${compact.format(v)}` : `$${nf0.format(v)}`;
+  if (v < 0) return `−${formatUSD(-v)}`;
+  return v >= 100_000 ? `$${compact.format(v)}` : `$${nf0.format(v)}`;
 }
 
-/** Tonnes: "11.4M t", "28,788 t", "0.03 t" */
+/** Tonnes: "11.4M t", "28,788 t", "0.03 t"; a decrease as "−22.6K t". */
 export function formatTonnes(v) {
   if (missing(v)) return '—';
+  if (v < 0) return `−${formatTonnes(-v)}`;
   if (Math.abs(v) >= 100_000) return `${compact.format(v)} t`;
   if (Math.abs(v) < 1 && v !== 0) return `${v.toLocaleString('en-US', { maximumFractionDigits: 2 })} t`;
   return `${nf0.format(v)} t`;

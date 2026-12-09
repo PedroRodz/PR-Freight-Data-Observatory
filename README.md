@@ -14,10 +14,15 @@ PR-Freight-Data-Observatory/
 │   │   ├── census.py        reads the Census port-level "wide" CSV format (foreign trade)
 │   │   ├── possessions.py   reads the Census possessions fixed-width files (U.S. mainland trade)
 │   │   ├── ingest.py        raw files → clean monthly trade flows + data-quality report
-│   │   ├── store.py         holds the ingested data (stand-in for a database)
+│   │   ├── store.py         the ingested data held in memory (DATA_STORE=memory)
+│   │   ├── db.py            PostgreSQL connection pool, from the .env settings
 │   │   ├── filters.py       the shared filter contract
 │   │   ├── dao/             KPIs, comparisons, map layers, sea lanes, records
+│   │   │   └── backends.py  where the flows live: PostgreSQL (SQL GROUP BY) or memory
 │   │   └── handler/         validation and error mapping
+│   ├── sql/schema.sql       PostgreSQL/PostGIS tables: port, partner, source, flow, ingestion_run
+│   ├── etl/load_database.py loads the Census files into PostgreSQL
+│   ├── Dockerfile
 │   ├── data/
 │   │   ├── raw/census/      port-level downloads, exactly as Census provided them (never edited)
 │   │   ├── raw/census_possessions/  monthly POSHS10M ZIP files, as Census provides them
@@ -28,6 +33,8 @@ PR-Freight-Data-Observatory/
 │   ├── scripts/             explore_census.py, build_countries.py, build_sea_lanes.py
 │   └── tests/
 ├── frontend/                React + Vite + MapLibre
+├── docker-compose.yml       PostgreSQL/PostGIS + loader + API
+├── .env                     database settings (local demo only, see below)
 └── docs/
     ├── API_CONTRACT.md      the endpoints and response shapes
     └── SEA_LANES.md         how the modeled sea lanes are built
@@ -35,19 +42,28 @@ PR-Freight-Data-Observatory/
 
 ## Run it
 
-You need Python 3.10+ and Node 22.12+.
+You need **Docker Desktop**, **Node 22.12+**, and (to run the backend or tests outside Docker)
+**Python 3.10+**.
 
-**Backend** (terminal 1)
+**1. Settings.** Nothing to do: `.env` in the project folder holds the database name, user,
+password and port, and both Docker and the backend read it. If you change the password after the
+first `docker compose up`, run `docker compose down -v` once: the database keeps the password it
+was created with.
+
+> `.env` is committed on purpose. The database only runs on each developer's laptop for the demo,
+> and it holds public Census data. Before deploying anywhere real (Render, Heroku…), choose a new
+> password, set it in the host's settings, and stop tracking the file: `git rm --cached .env`,
+> then add `.env` to `.gitignore`.
+
+**2. Database and API** (terminal 1, from the project folder)
 ```bash
-cd backend
-python -m venv .venv
-.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+docker compose up --build
 ```
-API docs: http://127.0.0.1:8000/docs. The Census files are ingested once at startup (a few seconds).
+This starts PostgreSQL with PostGIS, loads the Census files into it (`etl` prints the row counts and
+an accounting check, then exits), and starts the API on port 8000 reading from the database.
+API docs: http://127.0.0.1:8000/docs. `Ctrl+C` stops it; the data stays in a Docker volume.
 
-**Frontend** (terminal 2)
+**3. Frontend** (terminal 2)
 ```bash
 cd frontend
 npm install
@@ -55,14 +71,38 @@ npm run dev
 ```
 Open http://localhost:5173. Vite forwards `/api/*` to port 8000.
 
+### Running the backend outside Docker
+
+For backend work with `--reload`, keep only the database in Docker and run the API yourself:
+```bash
+docker compose up -d db etl       # database + load, in the background
+cd backend
+python -m venv .venv
+.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+The backend reads `.env`: with `DATA_STORE=postgres` it uses the database at `localhost:5433`. With
+`DATA_STORE=memory` it needs no database at all: it ingests the Census files into memory at
+startup (a few seconds), which is how the prototype ran before the database.
+
+To reload the database after adding Census files: `docker compose run --rm etl`, then
+`docker compose restart api`. To look inside it, connect pgAdmin or `psql` to `localhost:5433`
+with the `.env` credentials.
+
+**Port 5433:** Docker's database is reached at `localhost:5433` (set by `DB_PORT` in `.env`), because
+a PostgreSQL installed on the laptop usually holds 5432. If the tests fail with *password
+authentication failed*, something else answered on that port: check with
+`netstat -ano | findstr :5433` and pick a free port in `.env`.
+
 ## The data
 
 | | Foreign trade (`scope=international`) | U.S. mainland trade (`scope=domestic`) |
 |---|---|---|
 | Source | Census, USA Trade Online, *Harmonized System, Port Level*, imports and exports | Census, *Trade with U.S. Possessions* (POSHS10M monthly files) |
 | Puerto Rico side | 10 ports of entry | the island as a whole (the source has no port) |
-| Partner side | 181 countries, drawn at their center point | 40 mainland customs districts, drawn at their namesake city; low-value and mail shipments have no location |
-| Months | Jan 2023 – Dec 2025 | Jan 2025 – Dec 2025 (download 2023–2024 to compare years) |
+| Partner side | 181 countries, drawn at their center point | mainland customs districts, drawn at their namesake city; low-value and mail shipments have no location |
+| Months | Jan 2023 – Dec 2025 | Jan 2023 – Dec 2025 |
 | Measures | value; vessel and air value and weight; containerized vessel value and weight | value; vessel and air value and weight |
 
 - **One record = one flow:** one month of trade between Puerto Rico and one partner, in one
@@ -87,10 +127,15 @@ Excel**: the file has ~97,000 columns and Excel keeps only 16,384. Put it in
 
 **U.S. mainland trade:** download the monthly ZIP files from
 https://www.census.gov/foreign-trade/data/POSHS10M.html and put them, still zipped, in
-`backend/data/raw/census_possessions/`. A new mainland customs district needs a row in
+`backend/data/raw/census_possessions/`. Each file holds ONE month (plus year-to-date totals, used
+only as a check), so a year needs all 12 files, not just December's. A new mainland customs district needs a row in
 `data/reference/us_districts.csv`; the "Data sources and quality" panel will flag it.
 
-Restart the backend after adding files.
+Then reload the database and restart the API (from the project folder):
+```bash
+docker compose run --rm etl       # reads backend/data straight from your folder; ends with "-> OK"
+docker compose restart api        # the API reads the reference data once, at startup
+```
 
 ### How the raw data is handled (ingestion policies)
 
@@ -110,9 +155,13 @@ These are prototype defaults.
 ## Testing
 
 ```bash
-cd backend && python -m unittest discover -s tests -t .     # 44 tests (or: pytest tests)
-cd frontend && npm test                                      # 47 tests: Vitest + React Testing Library + axe-core
+cd backend && python -m pytest tests                         # 53 tests with the database running
+cd frontend && npm test                                      # 48 tests: Vitest + React Testing Library + axe-core
 ```
+The backend tests run against whatever `DATA_STORE` says. With the database up and
+`DATA_STORE=postgres`, every test checks the SQL results; `tests/test_database.py` also compares
+each endpoint between PostgreSQL and memory, which must match. Without a database, set
+`DATA_STORE=memory` and clear `DB_HOST` (50 tests run; the 3 database comparisons are skipped).
 
 - **Ingestion fixture tests** write a tiny file in the exact Census layout, with one planted
   example of every problem (empty, annual, duplicate, conflict, unknown port, unknown country,
@@ -128,6 +177,9 @@ cd frontend && npm test                                      # 47 tests: Vitest 
 - **Sea lane tests** check that every partner with sea trade has a route, that every route is one
   connected line from its departure port to the Puerto Rico port, and that each lane segment's
   value equals the sum of the partners using it, to the dollar.
+- **Database tests** check that filter values reach PostgreSQL only as query parameters (never as
+  SQL text), that only known columns can be grouped or sorted, and that the database returns the
+  same numbers as the in-memory pipeline for every endpoint.
 - **Frontend tests** cover filter/URL logic, formatting, KPI rendering, error and retry,
   filter controls, which modes go on sea lanes vs direct lines, the lane card, and an automated
   accessibility scan.
@@ -135,6 +187,7 @@ cd frontend && npm test                                      # 47 tests: Vitest 
 **Simulating failures** (graceful degradation):
 ```bash
 FO_SIMULATE_FAIL=db uvicorn app.main:app --port 8000           # every data endpoint returns 503
+docker compose stop db                                         # a real outage: the API answers 503 until it's back
 FO_SIMULATE_LATENCY_MS=800 uvicorn app.main:app --port 8000    # slow network
 ```
 On Windows PowerShell: `$env:FO_SIMULATE_FAIL="db"; uvicorn app.main:app --port 8000`.

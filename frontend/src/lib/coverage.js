@@ -1,6 +1,6 @@
 /**
  * Plain-language notes about data coverage. The two sources don't cover the same months
- * (foreign trade 2023–2025, U.S. mainland trade from 2025), and the UI must say so instead of
+ * (e.g. one source starting later than the other), and the UI must say so instead of
  * letting a missing source look like a drop or a jump.
  */
 import { formatMonthRange, formatPeriodLabel } from './format.js';

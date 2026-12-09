@@ -9,7 +9,7 @@ import unittest
 from fastapi import HTTPException
 
 from app.dao.freight_dao import FreightDAO
-from app.filters import parse_filters, resolve_period
+from app.filters import apply_filters, parse_filters, resolve_period
 from app.store import get_store
 
 
@@ -56,6 +56,22 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(both["previous_missing_scopes"], ["domestic"])
         foreign = resolve_period(parse_filters(scope="international", start="2025-01", end="2025-12"), months, cov)
         self.assertTrue(foreign["previous_has_data"])
+
+    def test_port_or_partner_narrows_the_sources_checked(self):
+        """Regression: picking one island port (or a foreign partner) with no scope used to check mainland
+        coverage too, so the 2024 comparison was withheld although only foreign records can match."""
+        months = ["2023-01", "2025-12"]
+        cov = {"international": {"start": "2023-01", "end": "2025-12"}, "domestic": {"start": "2025-01", "end": "2025-12"}}
+        for kw in ({"port_id": "PR-PON"}, {"partner": "es"}):
+            p = resolve_period(parse_filters(start="2025-01", end="2025-12", **kw), months, cov)
+            self.assertTrue(p["previous_has_data"], kw)
+            self.assertEqual(p["previous_missing_scopes"], [])
+        for kw in ({"port_id": "PR-ALL"}, {"partner": "US-18"}):          # mainland only: still no 2024
+            p = resolve_period(parse_filters(start="2025-01", end="2025-12", **kw), months, cov)
+            self.assertFalse(p["previous_has_data"], kw)
+            self.assertEqual(p["previous_missing_scopes"], ["domestic"])
+        res = FreightDAO().kpis(parse_filters(port_id="PR-PON", start="2025-01", end="2025-12"))
+        self.assertTrue(res["period"]["previous_has_data"])             # end to end through the real store
 
 
 class ArithmeticTests(unittest.TestCase):
@@ -126,14 +142,14 @@ class ArithmeticTests(unittest.TestCase):
         self.assertEqual(sum(r["value_usd"] for r in scopes), k["value_usd"])
         self.assertAlmostEqual(sum(r["weight_t"] for r in scopes), k["weight_t"], delta=0.5)
         dom = parse_filters(scope="domestic", start="2025-01", end="2025-12")
-        self.assertEqual({x["country_iso"] for x in self.dao._flows(dom)}, {"US"})
+        self.assertEqual({x["country_iso"] for x in apply_filters(get_store()["flows"], dom)}, {"US"})
         self.assertEqual(self.dao.kpis(dom)["kpis"][3]["value"], 1)         # the mainland is one partner
 
     def test_unmapped_value_is_reported_not_hidden(self):
         dom = parse_filters(scope="domestic", start="2025-01", end="2025-12")
         layer = self.dao.map_partners(dom)
         drawn = sum(ft["properties"]["value_usd"] for ft in layer["features"])
-        total = sum(x["value_usd"] for x in self.dao._flows(dom))
+        total = sum(x["value_usd"] for x in apply_filters(get_store()["flows"], dom))
         self.assertGreater(layer["unmapped_value_usd"], 0)
         self.assertEqual(drawn + layer["unmapped_value_usd"], total)
 

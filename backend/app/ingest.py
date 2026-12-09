@@ -163,7 +163,8 @@ def ingest_file(path, ports, countries, problems):
         month_sums[(r["Country"], r["Port"], period[:4])] += m["total_value_usd"] or 0
 
         base = {"scope": "international", "direction": direction, "period": period, "port_id": port["port_id"],
-                "country_iso": country["iso"], "partner_id": country["iso"], "partner_type": "country"}
+                "country_iso": country["iso"], "partner_id": country["iso"], "partner_type": "country",
+                "source_file": stats["file"]}
 
         def add_flow(mode, weight_kg, value_usd, extra=None):
             weight_t = round(weight_kg / 1000, 3) if weight_kg else None
