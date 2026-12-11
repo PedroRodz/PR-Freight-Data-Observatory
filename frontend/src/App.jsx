@@ -4,6 +4,7 @@ import { ComparisonPanel } from './components/ComparisonPanel.jsx';
 import { FilterPanel } from './components/FilterPanel.jsx';
 import { FlowsTable } from './components/FlowsTable.jsx';
 import { FreightMap } from './components/FreightMap.jsx';
+import { InsightsPanel } from './components/InsightsPanel.jsx';
 import { KpiStrip } from './components/KpiStrip.jsx';
 import { ProvenancePanel } from './components/ProvenancePanel.jsx';
 import { useApi } from './hooks/useApi.js';
@@ -45,6 +46,7 @@ export default function App() {
         <main id="main" className="main" tabIndex={-1}>
           <KpiStrip {...panelProps} />
           <FreightMap {...panelProps} onSelectPort={(portId) => setFilters({ portId })} onSelectPartner={(partner) => setFilters({ partner })} />
+          <InsightsPanel {...panelProps} />
           <ComparisonPanel {...panelProps} />
           <FlowsTable {...panelProps} />
           <ProvenancePanel />

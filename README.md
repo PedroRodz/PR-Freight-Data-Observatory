@@ -155,13 +155,16 @@ These are prototype defaults.
 ## Testing
 
 ```bash
-cd backend && python -m pytest tests                         # 53 tests with the database running
-cd frontend && npm test                                      # 48 tests: Vitest + React Testing Library + axe-core
+cd backend && pip install -r requirements-dev.txt
+python -m pytest tests                                       # 110 tests with the database running
+python -m pytest tests --cov=app --cov-report=term-missing   # with coverage (96% with the database up)
+ruff check .                                                 # lint
+cd frontend && npm test                                      # 52 tests: Vitest + React Testing Library + axe-core
 ```
 The backend tests run against whatever `DATA_STORE` says. With the database up and
 `DATA_STORE=postgres`, every test checks the SQL results; `tests/test_database.py` also compares
 each endpoint between PostgreSQL and memory, which must match. Without a database, set
-`DATA_STORE=memory` and clear `DB_HOST` (50 tests run; the 3 database comparisons are skipped).
+`DATA_STORE=memory` and clear `DB_HOST` (107 tests run; the 3 database comparisons are skipped).
 
 - **Ingestion fixture tests** write a tiny file in the exact Census layout, with one planted
   example of every problem (empty, annual, duplicate, conflict, unknown port, unknown country,
@@ -180,13 +183,37 @@ each endpoint between PostgreSQL and memory, which must match. Without a databas
 - **Database tests** check that filter values reach PostgreSQL only as query parameters (never as
   SQL text), that only known columns can be grouped or sorted, and that the database returns the
   same numbers as the in-memory pipeline for every endpoint.
+- **Smart agent tests** (`tests/test_insights.py`) feed hand-made flows to each rule (minimum volume,
+  dollar ranking, mode shift, seasonality, concentration, partner groups) and recompute the headline and
+  every partner mover from the raw flows. See `docs/INSIGHTS.md`.
+- **HTTP tests** (`tests/test_http.py`) call every endpoint through the real FastAPI app: status codes,
+  GeoJSON shape, pagination, CORS, the 400/404/422 error paths, and the 503s for a database outage and
+  for the agent failing.
+- **Reference-data and ingestion checks** (`tests/test_reference_checks.py`): port coordinates must fall
+  inside a box around Puerto Rico (this catches swapped latitude and longitude), and a record whose
+  containerized weight or value exceeds its vessel total is kept and flagged.
 - **Frontend tests** cover filter/URL logic, formatting, KPI rendering, error and retry,
   filter controls, which modes go on sea lanes vs direct lines, the lane card, and an automated
   accessibility scan.
 
+**Load test** (Locust, `backend/loadtest/locustfile.py`): simulated analysts changing filters, reading
+insights and comparisons, and browsing records.
+```bash
+cd backend
+locust -f loadtest/locustfile.py --headless -u 20 -r 5 -t 60s --host http://127.0.0.1:8000
+WAIT_MIN=0.1 WAIT_MAX=0.5 locust -f loadtest/locustfile.py --headless -u 50 -r 10 -t 60s --host http://127.0.0.1:8000
+```
+Every API request opens a database connection from a pool of `DB_POOL_MAX` (default 10). With more
+simultaneous requests than that, the extra ones get a `503`, so raise `DB_POOL_MAX` in `.env` for heavier use.
+
+**Automated checks:** `.github/workflows/ci.yml` runs on every push to `main` and every pull request:
+lint and tests in memory mode (coverage must stay above 70%), the same tests against a PostGIS
+database, the frontend tests and build, and a start-up check of the compose stack.
+
 **Simulating failures** (graceful degradation):
 ```bash
 FO_SIMULATE_FAIL=db uvicorn app.main:app --port 8000           # every data endpoint returns 503
+FO_SIMULATE_FAIL=agent uvicorn app.main:app --port 8000        # only /insights returns 503
 docker compose stop db                                         # a real outage: the API answers 503 until it's back
 FO_SIMULATE_LATENCY_MS=800 uvicorn app.main:app --port 8000    # slow network
 ```

@@ -86,6 +86,16 @@ that starts later (mainland data from 2025) from showing up as fake growth.
 | `GET /map/lanes` | **Maritime only, modeled routes.** Sea lane segments as LineStrings; each segment is a piece of lane shared by the same set of partner routes. Properties: `segment_id, value_usd, weight_t, import_value_usd, export_value_usd, flows_missing_weight, partners` (count). Extra members: `departures` (Points at each partner's modeled departure port: `partner_id, name, partner_type, value_usd, weight_t, import_/export_value_usd, departure_port, departure_locode, via_other_country`), `partner_segments` (`{partner_id: [segment_id]}`, for highlighting one route), `totals`, `not_drawn` (`non_maritime_value_usd`, `unrouted_value_usd`, `unrouted_partners`), `maritime_selected`, `modeled: true`, `method`. Segments are sorted smallest first so big trunks draw on top. See `docs/SEA_LANES.md`. |
 | `GET /map/lanes/{segment_id}` | The partners whose modeled route passes through one segment: `{segment_id, filters, totals, partners: [{partner_id, name, partner_type, value_usd, weight_t, import_/export_value_usd, share_pct, pr_ports, departure_port, via_other_country}], modeled: true}`, partners sorted by value. `404` for an unknown segment. |
 
+### Insights (filters apply): the smart agent
+`GET /insights` → `{filters, period: {current: {start, end, months}, compared_with: {start, end} | null}, findings: [{kind, text, evidence}], notes: [string], groups_status, method, disclaimer}`
+- `kind`: `headline`, `mode_shift`, `partner_gainer`, `partner_decliner`, `port_gainer`, `port_decliner`, `concentration`, `seasonality`, `partner_groups`.
+- `text` is a sentence built by a fixed template from the numbers in `evidence`, so every statement can be checked against the data.
+- `partner_groups.evidence`: `{k, silhouette, agreement_with_hierarchical, partners, groups: [{label, partners, value_share_pct, mode_mix, direction_mix, median_value_per_t, examples, members, text}], stand_alone}`.
+- `groups_status` is `ok` or the reason no groups are shown (too few partners, no clear groups, weak structure, a single partner selected).
+- Comparison is always against the **same months one year earlier**. If only some sources have that year (for example, one source starting later than the other), the comparison covers the others and `notes` says so; if none does, `compared_with` is `null`.
+- Results are cached per filter combination. `503` if the agent is unavailable (`FO_SIMULATE_FAIL=agent` simulates it); every other endpoint is unaffected. See `docs/INSIGHTS.md`.
+- Reads through the same backend as every other endpoint, so PostgreSQL and memory give identical findings.
+
 ### KPIs (filters apply)
 `GET /kpis` → `{filters, period: {current, previous, previous_has_data}, kpis: [{key, label, unit, description, value, previous, change_pct}]}`
 
@@ -120,8 +130,8 @@ that starts later (mainland data from 2025) from showing up as fake growth.
 |---|---|---|
 | `port` | 11 | Puerto Rico ports and `PR-ALL`, with a PostGIS point |
 | `partner` | 222 | countries and mainland customs districts, with a PostGIS point (NULL if unknown) |
-| `source` | 14 | the raw Census file behind each flow |
-| `flow` | 16,047 | the flow records above, plus `source_file` |
+| `source` | 38 | the raw Census file behind each flow |
+| `flow` | 18,060 | the flow records above, plus `source_file` |
 | `ingestion_run` | 1 per load | the ingestion report (JSONB) served by `/meta/ingestion` |
 
 - Every endpoint is answered with `GROUP BY` queries on `flow`, filtered by a parameterized

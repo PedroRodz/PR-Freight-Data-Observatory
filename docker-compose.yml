@@ -17,11 +17,11 @@ services:
       POSTGRES_USER: ${DB_USER:-observatory}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
-      - "${DB_PORT:-5433}:5432"          # on your laptop: localhost:5433 (5432 is often taken by a local PostgreSQL)
+      - "${DB_PORT:-5433}:5432" # on your laptop: localhost:5433 (5432 is often taken by a local PostgreSQL)
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
       interval: 3s
       timeout: 3s
       retries: 30
@@ -31,7 +31,7 @@ services:
   #   docker compose run --rm etl      then      docker compose restart api
   etl:
     build: ./backend
-    command: ["python", "-m", "etl.load_database"]
+    command: [ "python", "-m", "etl.load_database" ]
     volumes:
       - ./backend/data:/app/data:ro
     environment: &database
@@ -40,7 +40,8 @@ services:
       DB_NAME: ${DB_NAME:-freight}
       DB_USER: ${DB_USER:-observatory}
       DB_PASSWORD: ${DB_PASSWORD}
-      DB_SSLMODE: disable                # same machine, private Docker network
+      DB_SSLMODE: disable # same machine, private Docker network
+      DB_POOL_MAX: ${DB_POOL_MAX:-30}
     depends_on:
       db:
         condition: service_healthy

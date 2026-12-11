@@ -15,7 +15,6 @@ from pathlib import Path
 
 from app.ingest import run_ingestion
 
-
 SEA_LANES_PATH = Path(__file__).resolve().parent.parent / "data" / "reference" / "sea_lanes.json"
 
 

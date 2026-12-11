@@ -1,0 +1,13 @@
+# Lint settings (run: ruff check .)
+line-length = 140
+target-version = "py312"
+extend-exclude = ["data"]
+
+[lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = ["E501", "B905"]   # long lines allowed; zip() over pairs of neighbours is intentional
+
+[lint.per-file-ignores]
+# add_flow()/add() are defined inside the record loop but only called within the same iteration
+"app/ingest.py" = ["B023"]
+"app/possessions.py" = ["B023"]

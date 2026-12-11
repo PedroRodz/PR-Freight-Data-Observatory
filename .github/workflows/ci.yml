@@ -1,0 +1,110 @@
+# Runs on every push to main and on every pull request. A pull request should not be merged while this is red
+# (Objective 9: the automated suite runs on every change, and nothing that passed may break).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  # Memory store: no database needed. Lint first, then the tests with a coverage floor.
+  backend-memory:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATA_STORE: memory
+      DB_HOST: ""          # an empty value stops the committed .env from pointing the tests at a database
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check .
+      - name: Tests with coverage (fails under 70%)
+        run: python -m pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
+
+  # Same suite against a real PostgreSQL/PostGIS database, including the postgres-vs-memory comparisons.
+  backend-postgres:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_DB: freight
+          POSTGRES_USER: observatory
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U observatory -d freight"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATA_STORE: postgres
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_NAME: freight
+      DB_USER: observatory
+      DB_PASSWORD: ci-only-password
+      DB_SSLMODE: disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Load the database (the ETL ends with an accounting check)
+        run: python -m etl.load_database
+      - name: Tests against PostgreSQL
+        run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Tests (includes the automated accessibility scan)
+        run: npm test
+      - name: Production build
+        run: npm run build
+
+  # The compose stack: database, loader, API. Fails if the loader's accounting check fails or the API doesn't answer.
+  containers:
+    runs-on: ubuntu-latest
+    needs: [backend-memory, backend-postgres, frontend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the images
+        run: docker compose build
+      - name: Start the stack and check it answers
+        run: |
+          docker compose up -d
+          for i in $(seq 1 40); do
+            curl -fs http://localhost:8000/api/v1/health && break
+            sleep 3
+          done
+          curl -fs "http://localhost:8000/api/v1/kpis?start=2025-01&end=2025-12" > /dev/null
+          curl -fs "http://localhost:8000/api/v1/insights?start=2025-01&end=2025-12" > /dev/null
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
