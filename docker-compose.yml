@@ -1,11 +1,14 @@
-# Freight Data Observatory: database + loader + API.
+# Freight Data Observatory: database + loader + API + web interface.
 #
 #   docker compose up --build        start everything (first time: downloads the PostGIS image)
 #   docker compose down              stop (the data stays in the pgdata volume)
 #   docker compose down -v           stop AND delete the database
 #
-# Settings come from .env in this folder. The frontend runs outside Docker:
-# cd frontend && npm run dev, and Vite forwards /api to the API on port 8000.
+#   open http://localhost:8080       the web interface (nginx forwards /api to the API)
+#   open http://localhost:8000/docs  the API's interactive docs
+#
+# Settings come from .env in this folder. For frontend development with hot reload, run only
+# the back end in Docker (docker compose up -d db etl api) and `cd frontend && npm run dev`.
 
 services:
 
@@ -17,11 +20,11 @@ services:
       POSTGRES_USER: ${DB_USER:-observatory}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
-      - "${DB_PORT:-5433}:5432" # on your laptop: localhost:5433 (5432 is often taken by a local PostgreSQL)
+      - "${DB_PORT:-5433}:5432"          # on your laptop: localhost:5433 (5432 is often taken by a local PostgreSQL)
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}" ]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 3s
       timeout: 3s
       retries: 30
@@ -31,7 +34,7 @@ services:
   #   docker compose run --rm etl      then      docker compose restart api
   etl:
     build: ./backend
-    command: [ "python", "-m", "etl.load_database" ]
+    command: ["python", "-m", "etl.load_database"]
     volumes:
       - ./backend/data:/app/data:ro
     environment: &database
@@ -40,8 +43,8 @@ services:
       DB_NAME: ${DB_NAME:-freight}
       DB_USER: ${DB_USER:-observatory}
       DB_PASSWORD: ${DB_PASSWORD}
-      DB_SSLMODE: disable # same machine, private Docker network
-      DB_POOL_MAX: ${DB_POOL_MAX:-30}
+      DB_SSLMODE: disable                # same machine, private Docker network
+      DB_POOL_MAX: ${DB_POOL_MAX:-30}    # connections the API may hold; 10 failed under 20 simultaneous users
     depends_on:
       db:
         condition: service_healthy
@@ -57,6 +60,25 @@ services:
     depends_on:
       etl:
         condition: service_completed_successfully
+    healthcheck:          # the frontend waits for this, so nginx never starts before the API exists
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  # The web interface: the built React site served by nginx, which forwards /api to the API service
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_HOST: api
+      BACKEND_PORT: "8000"
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

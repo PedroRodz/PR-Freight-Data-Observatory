@@ -33,7 +33,7 @@ PR-Freight-Data-Observatory/
 │   ├── scripts/             explore_census.py, build_countries.py, build_sea_lanes.py
 │   └── tests/
 ├── frontend/                React + Vite + MapLibre
-├── docker-compose.yml       PostgreSQL/PostGIS + loader + API
+├── docker-compose.yml       PostgreSQL/PostGIS + loader + API + web interface (one command)
 ├── .env                     database settings (local demo only, see below)
 └── docs/
     ├── API_CONTRACT.md      the endpoints and response shapes
@@ -42,8 +42,8 @@ PR-Freight-Data-Observatory/
 
 ## Run it
 
-You need **Docker Desktop**, **Node 22.12+**, and (to run the backend or tests outside Docker)
-**Python 3.10+**.
+You need **Docker Desktop**. For frontend development you also need **Node 22.12+**, and to run the
+backend or tests outside Docker, **Python 3.10+**.
 
 **1. Settings.** Nothing to do: `.env` in the project folder holds the database name, user,
 password and port, and both Docker and the backend read it. If you change the password after the
@@ -55,16 +55,18 @@ was created with.
 > password, set it in the host's settings, and stop tracking the file: `git rm --cached .env`,
 > then add `.env` to `.gitignore`.
 
-**2. Database and API** (terminal 1, from the project folder)
+**2. Start everything** (from the project folder)
 ```bash
 docker compose up --build
 ```
 This starts PostgreSQL with PostGIS, loads the Census files into it (`etl` prints the row counts and
-an accounting check, then exits), and starts the API on port 8000 reading from the database.
-API docs: http://127.0.0.1:8000/docs. `Ctrl+C` stops it; the data stays in a Docker volume.
+an accounting check, then exits), starts the API, and then the web interface.
+Open **http://localhost:8080**. API docs: http://127.0.0.1:8000/docs. `Ctrl+C` stops it; the data stays
+in a Docker volume. Only Docker is needed for this.
 
-**3. Frontend** (terminal 2)
+**3. Frontend development (optional, needs Node)** with hot reload, in a second terminal:
 ```bash
+docker compose up -d db etl api
 cd frontend
 npm install
 npm run dev

@@ -87,23 +87,22 @@ jobs:
       - name: Production build
         run: npm run build
 
-  # The compose stack: database, loader, API. Fails if the loader's accounting check fails or the API doesn't answer.
+  # The whole stack from one command: database, loader, API and web interface. Fails if the loader's
+  # accounting check fails, the API doesn't become healthy, or the site and its /api proxy don't answer.
   containers:
     runs-on: ubuntu-latest
     needs: [backend-memory, backend-postgres, frontend]
     steps:
       - uses: actions/checkout@v4
-      - name: Build the images
-        run: docker compose build
-      - name: Start the stack and check it answers
+      - name: Start everything with one command
+        run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Check the site, and the API through the site's proxy
         run: |
-          docker compose up -d
-          for i in $(seq 1 40); do
-            curl -fs http://localhost:8000/api/v1/health && break
-            sleep 3
-          done
-          curl -fs "http://localhost:8000/api/v1/kpis?start=2025-01&end=2025-12" > /dev/null
-          curl -fs "http://localhost:8000/api/v1/insights?start=2025-01&end=2025-12" > /dev/null
+          curl -fs http://localhost:8080/ | grep -qi "<div id=\"root\""
+          curl -fs http://localhost:8080/api/v1/health
+          curl -fs "http://localhost:8080/api/v1/kpis?start=2025-01&end=2025-12" > /dev/null
+          curl -fs "http://localhost:8080/api/v1/insights?start=2025-01&end=2025-12" > /dev/null
+          curl -fs http://localhost:8000/api/v1/health
       - if: failure()
         run: docker compose logs
       - if: always()
