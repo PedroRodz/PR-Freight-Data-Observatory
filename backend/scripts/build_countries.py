@@ -16,7 +16,7 @@ import csv
 import sys
 from pathlib import Path
 
-from app.census import read_census_wide   # shared with ingestion
+from app.census import read_census_wide  # shared with ingestion
 
 BACKEND = Path(__file__).resolve().parent.parent
 DATA = BACKEND / "data"

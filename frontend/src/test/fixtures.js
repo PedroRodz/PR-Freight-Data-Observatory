@@ -80,6 +80,28 @@ export const FIXTURES = {
     ],
     modeled: true,
   },
+  '/api/v1/insights': {
+    filters: {},
+    period: { current: { start: '2025-01', end: '2025-12', months: 12 }, compared_with: { start: '2024-01', end: '2024-12' } },
+    findings: [
+      { kind: 'headline', text: 'Trade value in Jan 2025 to Dec 2025 was $1.2 billion, up 20.0% from $1.0 billion in the same months a year earlier (Jan 2024 to Dec 2024).', evidence: {} },
+      { kind: 'partner_gainer', text: 'Trade with Colombia grew $200.0 million (up 25.0%), from $800.0 million to $1.0 billion.', evidence: { id: 'CO' } },
+      { kind: 'seasonality', text: 'The busiest month was June 2025, 30.0% above the monthly average; the quietest was November 2025, 20.0% below.', evidence: {} },
+      {
+        kind: 'partner_groups',
+        text: 'The 20 trading partners fall into 2 groups with similar trade profiles.',
+        evidence: {
+          groups: [
+            { label: 'Group 1', text: 'Group 1: 12 partners, 70.0% of value, mostly sea, mostly imports, median $1,500 per tonne (for example Colombia, Brazil, Peru).' },
+            { label: 'Group 2', text: 'Group 2: 8 partners, 30.0% of value, mostly air, mostly exports, median $90,000 per tonne (for example Ireland, Spain, Belgium).' },
+          ],
+        },
+      },
+    ],
+    notes: [],
+    groups_status: 'ok',
+    disclaimer: 'These are statistical patterns in monthly Census data. They describe what changed, not why.',
+  },
   '/api/v1/comparisons/by-mode': {
     comparison: 'by-mode',
     rows: [
@@ -92,12 +114,13 @@ export const FIXTURES = {
 };
 
 /** Replace global fetch. `fail` maps a path to an HTTP status to return instead of the fixture. */
-export function mockFetch({ fail = {} } = {}) {
+export function mockFetch({ fail = {}, override = {} } = {}) {
+  const data = { ...FIXTURES, ...override };
   const fn = vi.fn(async (url) => {
     const path = new URL(url, 'http://localhost').pathname;
     if (fail[path]) return new Response(JSON.stringify({ detail: `Simulated ${fail[path]}` }), { status: fail[path] });
-    if (!(path in FIXTURES)) return new Response(JSON.stringify({ detail: 'Not Found' }), { status: 404 });
-    return new Response(JSON.stringify(FIXTURES[path]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (!(path in data)) return new Response(JSON.stringify({ detail: 'Not Found' }), { status: 404 });
+    return new Response(JSON.stringify(data[path]), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
   globalThis.fetch = fn;
   return fn;

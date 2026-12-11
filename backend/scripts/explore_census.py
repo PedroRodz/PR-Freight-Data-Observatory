@@ -10,7 +10,7 @@ Usage (from the backend folder):
 import sys
 from collections import Counter, defaultdict
 
-from app.census import measure_key, read_census_wide, to_number   # shared with ingestion
+from app.census import measure_key, read_census_wide, to_number  # shared with ingestion
 
 
 def main(path):

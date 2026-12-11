@@ -37,6 +37,32 @@ MEASURE_KEYS = ("total_value_usd", "vessel_value_usd", "containerized_value_usd"
                 "vessel_weight_kg", "containerized_weight_kg", "air_value_usd", "air_weight_kg")
 
 
+class ReferenceDataError(ValueError):
+    """A reference table has an entry that can't be right (e.g. a latitude of 95). Stops the build."""
+
+
+PR_BOUNDS = (17.5, 18.7, -68.0, -65.0)      # lat_min, lat_max, lon_min, lon_max: a box around Puerto Rico
+
+
+def check_coordinates(kind, entries, inside=None):
+    """entries: iterable of (name, lat, lon); lat/lon may be None for 'no position' (allowed).
+    Rejects latitudes outside -90..90, longitudes outside -180..180, and, when `inside` is given
+    (lat_min, lat_max, lon_min, lon_max), points outside that box. The box catches swapped lat/lon,
+    which a range check alone cannot (e.g. 18, -66 swapped is -66, 18: a valid-looking point)."""
+    bad = []
+    for name, lat, lon in entries:
+        if lat is None and lon is None:
+            continue
+        if lat is None or lon is None:
+            bad.append(f"{name}: only one of lat/lon is set")
+        elif not -90 <= lat <= 90 or not -180 <= lon <= 180:
+            bad.append(f"{name}: ({lat}, {lon}) is outside the valid range")
+        elif inside and not (inside[0] <= lat <= inside[1] and inside[2] <= lon <= inside[3]):
+            bad.append(f"{name}: ({lat}, {lon}) is outside the expected area (swapped lat/lon?)")
+    if bad:
+        raise ReferenceDataError(f"Invalid coordinates in {kind}: " + "; ".join(bad))
+
+
 def load_ports(path=REFERENCE_DIR / "ports.csv"):
     """All ports by port_id. Rows with a census_name can be matched to Census port text."""
     with open(path, encoding="utf-8", newline="") as f:
@@ -91,6 +117,7 @@ def new_source_stats(path, direction, source_line):
         "flows_missing_weight": 0,
         "other_value_usd": 0,
         "negative_remainder": 0,
+        "containerized_exceeds_vessel": 0,
         "annual_check_mismatches": 0,
     }
 
@@ -179,6 +206,11 @@ def ingest_file(path, ports, countries, problems):
 
         if m["vessel_value_usd"] or m["vessel_weight_kg"]:
             cw = m["containerized_weight_kg"]
+            if (cw and m["vessel_weight_kg"] and cw > m["vessel_weight_kg"]) or \
+               (m["containerized_value_usd"] and m["vessel_value_usd"] and m["containerized_value_usd"] > m["vessel_value_usd"]):
+                # containerized cargo is PART of vessel cargo, so it can't be larger; keep the data, flag the record
+                stats["containerized_exceeds_vessel"] += 1
+                note("containerized_exceeds_vessel", r, "containerized weight or value is larger than the vessel total it belongs to")
             add_flow("maritime", m["vessel_weight_kg"], m["vessel_value_usd"], {
                 "containerized_weight_t": round(cw / 1000, 3) if cw else 0.0,
                 "containerized_value_usd": m["containerized_value_usd"] or 0,
@@ -212,9 +244,12 @@ def run_ingestion(census_dir=CENSUS_DIR, ports_path=REFERENCE_DIR / "ports.csv",
     possessions_dir (U.S. mainland trade, optional). Returns a dict with ports, partners,
     countries, flows and the report."""
     ports = load_ports(ports_path)
+    check_coordinates("ports", ((p["port_id"], p["lat"], p["lon"]) for p in ports.values()), inside=PR_BOUNDS)
     ports_by_census = {p["census_name"]: p for p in ports.values() if p["census_name"]}
     countries = load_countries(countries_path)
+    check_coordinates("countries", ((c["name"], c["lat"], c["lon"]) for c in countries.values()))
     districts = load_us_districts(districts_path)
+    check_coordinates("U.S. districts", ((d["name"], d["lat"], d["lon"]) for d in districts.values()))
     problems, sources, flows = [], [], []
 
     files = sorted(Path(census_dir).glob("*.csv"))
@@ -247,7 +282,7 @@ def run_ingestion(census_dir=CENSUS_DIR, ports_path=REFERENCE_DIR / "ports.csv",
         "columns_read", "empty_skipped", "annual_totals_set_aside", "duplicates_removed",
         "conflicting_duplicates", "unknown_port", "unknown_country", "unknown_time_label",
         "monthly_records_used", "flows_missing_weight", "other_value_usd", "negative_remainder",
-        "annual_check_mismatches")}
+        "containerized_exceeds_vessel", "annual_check_mismatches")}
     totals["flows_created"] = {mode: sum(s["flows_created"][mode] for s in sources) for mode in ("maritime", "aerial", "other")}
 
     coverage = {}
@@ -279,6 +314,7 @@ def run_ingestion(census_dir=CENSUS_DIR, ports_path=REFERENCE_DIR / "ports.csv",
             "Containerized weight and value are part of vessel (maritime) freight, not a separate mode.",
             "Value with no recorded weight is kept; it counts toward value but not toward weight.",
             "Value not carried by vessel or air is kept as 'other' (value only, weight unknown).",
+            "A record whose containerized weight or value exceeds its vessel total is kept and flagged in the report.",
             "U.S. mainland trade is summed over all commodities by month and mainland customs district, "
             "and is assigned to Puerto Rico as a whole because the source does not give the Puerto Rico port.",
         ],

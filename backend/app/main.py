@@ -17,6 +17,7 @@ Interactive docs: http://127.0.0.1:8000/docs
 """
 
 import os
+import threading
 
 from fastapi import FastAPI, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -55,6 +56,17 @@ try:
     get_backend().reference()
 except DatabaseUnavailable:
     pass   # database down or simulated outage: endpoints will report it with a clear 503
+
+def _warm_insights():
+    """Load scikit-learn and compute the default view in the background, so the first visitor
+    to the insights panel does not wait for the imports. Failure here is harmless."""
+    try:
+        freight.insights(modes=None, start=None, end=None, direction=None, port_id=None, partner=None, scope=None)
+    except Exception:       # noqa: BLE001
+        pass
+
+
+threading.Thread(target=_warm_insights, daemon=True).start()
 
 # Shared filter parameters, accepted by every data endpoint
 MODES_Q = Query(default=None, description="Comma list: maritime,aerial,other")
@@ -205,3 +217,14 @@ def flows(limit: int = Query(default=25), offset: int = Query(default=0), sort: 
     return freight.flows(limit, offset, sort, modes=modes, start=start, end=end, direction=direction,
                          port_id=port_id, partner=partner, scope=scope)
 
+
+# ──────────────────────────────────────────────────────────────────────
+# INSIGHTS (smart agent)
+# ──────────────────────────────────────────────────────────────────────
+@app.get("/api/v1/insights")
+def insights(modes: str | None = MODES_Q, start: str | None = START_Q, end: str | None = END_Q,
+             direction: str | None = DIR_Q, port_id: str | None = PORT_Q, partner: str | None = PARTNER_Q,
+             scope: str | None = SCOPE_Q):
+    """Statistical findings for the current filters: year-over-year movers, mode mix, partner groups."""
+    return freight.insights(modes=modes, start=start, end=end, direction=direction, port_id=port_id,
+                            partner=partner, scope=scope)

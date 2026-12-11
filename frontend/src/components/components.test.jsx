@@ -7,6 +7,7 @@ import { DEFAULT_FILTERS } from '../lib/filters.js';
 import { FIXTURES, mockFetch } from '../test/fixtures.js';
 import { FilterPanel } from './FilterPanel.jsx';
 import { FreightMap, LaneCard } from './FreightMap.jsx';
+import { InsightsPanel } from './InsightsPanel.jsx';
 import { KpiStrip } from './KpiStrip.jsx';
 
 const panelProps = { filters: DEFAULT_FILTERS, filterKey: 'k', enabled: true };
@@ -36,6 +37,33 @@ describe('KpiStrip', () => {
     const fetch = mockFetch();
     render(<KpiStrip {...panelProps} enabled={false} />);
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('InsightsPanel', () => {
+  it('shows what changed, patterns and partner groups, each sentence as the server wrote it', async () => {
+    mockFetch();
+    render(<InsightsPanel {...panelProps} />);
+    expect(await screen.findByText(/up 20\.0% from \$1\.0 billion/)).toBeInTheDocument();
+    expect(screen.getByText(/Trade with Colombia grew \$200\.0 million/)).toBeInTheDocument();
+    expect(screen.getByText(/The busiest month was June 2025/)).toBeInTheDocument();
+    expect(screen.getByText(/fall into 2 groups/)).toBeInTheDocument();
+    expect(screen.getByText(/Group 1: 12 partners/)).toBeInTheDocument();
+    expect(screen.getByText(/describe what changed, not why/)).toBeInTheDocument();
+  });
+
+  it('says why no groups are shown when the agent found none', async () => {
+    mockFetch({ override: { '/api/v1/insights': { ...FIXTURES['/api/v1/insights'], findings: [], groups_status: 'too few partners (3) to group; at least 8 are needed' } } });
+    render(<InsightsPanel {...panelProps} />);
+    expect(await screen.findByText(/nothing to report/i)).toBeInTheDocument();
+    expect(screen.getByText(/No groups shown: too few partners/)).toBeInTheDocument();
+  });
+
+  it('shows an error with retry when the agent fails', async () => {
+    mockFetch({ fail: { '/api/v1/insights': 503 } });
+    render(<InsightsPanel {...panelProps} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Couldn't load insights/);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 });
 
@@ -190,12 +218,21 @@ describe('App', () => {
     await waitFor(() => expect(window.location.search).toBe('?modes=maritime%2Cother'));
   });
 
+  it('keeps every other panel working when the smart agent fails (graceful degradation)', async () => {
+    mockFetch({ fail: { '/api/v1/insights': 503 } });
+    render(<App />);
+    expect(await screen.findByText('$34.2B')).toBeInTheDocument();                       // indicators still load
+    expect(await screen.findByText(/Air carries 0\.3% of the weight/)).toBeInTheDocument();   // comparisons too
+    expect(await screen.findByText(/Couldn't load insights/)).toBeInTheDocument();       // and only insights reports the failure
+  });
+
   it('has no automatically detectable accessibility violations', async () => {
     mockFetch();
     const { container } = render(<App />);
     await screen.findByText('$34.2B');
     await screen.findByText(/Air carries 0\.3% of the weight/);
     await screen.findByText(/No records match these filters/);
+    await screen.findByText(/Group 1: 12 partners/);
     // color-contrast needs real layout, which jsdom doesn't do; it is checked in the browser instead.
     const results = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
     expect(results.violations.map((v) => `${v.id}: ${v.nodes.length} node(s)`)).toEqual([]);

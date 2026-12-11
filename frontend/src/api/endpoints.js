@@ -20,6 +20,8 @@ export const api = {
   mapLanes: (f, opts) => apiGet(`${V1}/map/lanes`, q(f), opts),
   mapLane: (segmentId, f, opts) => apiGet(`${V1}/map/lanes/${segmentId}`, q(f), opts),
 
+  insights: (f, opts) => apiGet(`${V1}/insights`, q(f), opts),
+
   kpis: (f, opts) => apiGet(`${V1}/kpis`, q(f), opts),
 
   byMode: (f, opts) => apiGet(`${V1}/comparisons/by-mode`, q(f), opts),

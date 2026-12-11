@@ -672,3 +672,10 @@ input[type='checkbox'] {
 @media (forced-colors: active) {
   .bar-row__seg, .swatch { forced-color-adjust: none; border: 1px solid CanvasText; }
 }
+
+/* ── Insights (smart agent) ───────────────────────────────────────── */
+.insights { display: grid; gap: 6px; }
+.insights__period { margin: 0; font-size: var(--t-sm); font-weight: 600; }
+.insights__sub { margin: 12px 0 2px; font-size: var(--t-sm); color: var(--ink-2); }
+.insights__lead { margin: 0; font-size: var(--t-sm); color: var(--ink-2); }
+.insight-list { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: var(--t-sm); color: var(--ink); }

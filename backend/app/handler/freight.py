@@ -7,6 +7,7 @@ clear HTTP errors instead of unhandled 500s.
 from fastapi import HTTPException
 
 from app.dao.freight_dao import SORTABLE, FreightDAO
+from app.dao.insights_dao import InsightsDAO, InsightsUnavailable
 from app.dao.lanes_dao import LanesDAO
 from app.filters import parse_filters
 from app.store import DatabaseUnavailable, SeaLanesMissing
@@ -16,9 +17,9 @@ def _dao(cls):
     try:
         return cls()
     except DatabaseUnavailable as e:
-        raise HTTPException(503, f"Data store unavailable: {e}")
+        raise HTTPException(503, f"Data store unavailable: {e}") from None
     except SeaLanesMissing as e:
-        raise HTTPException(503, f"Sea lanes unavailable: {e}")
+        raise HTTPException(503, f"Sea lanes unavailable: {e}") from None
 
 
 def _filters(dao, q):
@@ -62,6 +63,19 @@ class FreightHandler:
         if res is None:
             raise HTTPException(404, f"Unknown sea lane segment: {segment_id}.")
         return res
+
+    def insights(self, **q):
+        """The smart agent. Isolated on purpose: any failure here is reported as a 503 for this endpoint only."""
+        dao = _dao(FreightDAO)          # validates against the same reference data as every other endpoint
+        f = _filters(dao, q)
+        try:
+            return InsightsDAO().insights(f)
+        except InsightsUnavailable as e:
+            raise HTTPException(503, f"Insights unavailable: {e}") from None
+        except HTTPException:
+            raise
+        except Exception:               # noqa: BLE001  the agent must never take the API down
+            raise HTTPException(503, "Insights are temporarily unavailable. The rest of the dashboard is not affected.") from None
 
     def kpis(self, **q):
         dao = _dao(FreightDAO)
